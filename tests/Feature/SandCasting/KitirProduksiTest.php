@@ -1546,4 +1546,135 @@ class KitirProduksiTest extends TestCase
         $this->assertStringNotContainsString('NETTO (POTONG)', $content);
         $this->assertStringNotContainsString('QC (FINAL INSPECTION)', $content);
     }
+
+    /**
+     * KITIR TEST 17: Dual design kitir defaults to KITIR UPGRADE with 16 defect columns and 6 department rows.
+     */
+    public function test_kitir_dual_design_defaults_to_upgrade_with_defect_table(): void
+    {
+        $plan = $this->createPlan();
+        $order = SandCastingCastingOrder::create(['casting_order_number' => 'PCOR-UPG', 'scheduled_date' => '2026-09-14', 'status' => 'ISSUED', 'created_by' => $this->ppicUser->id]);
+        $orderLine = $order->lines()->create(['production_plan_id' => $plan->id, 'qty_ordered' => 10, 'code' => $plan->code, 'item_name' => $plan->item_name]);
+        $result = SandCastingCastingResult::create(['heat_number' => 'H-UPG', 'cast_date' => '2026-09-14', 'recorded_by' => $this->ppicUser->id]);
+        $line = $result->lines()->create([
+            'sand_casting_casting_order_line_id' => $orderLine->id,
+            'production_plan_id' => $plan->id,
+            'traveler_number' => 'KTR-UPG',
+            'qty_good' => 10,
+        ]);
+
+        // Default request without query parameters
+        $response = $this->actingAs($this->ppicUser)->get(route('sand-casting.casting-results.kitir', [$result, $line]));
+        $response->assertOk();
+
+        $content = $response->getContent();
+
+        // 1. Default design is 'upgrade' on body
+        $this->assertStringContainsString('data-design="upgrade"', $content);
+
+        // 2. Both switcher buttons are present
+        $this->assertStringContainsString('id="btn-design-lama"', $content);
+        $this->assertStringContainsString('id="btn-design-upgrade"', $content);
+        $this->assertStringContainsString('KITIR LAMA', $content);
+        $this->assertStringContainsString('KITIR UPGRADE', $content);
+
+        // 3. Rincian Jenis Kerusakan table section is present
+        $this->assertStringContainsString('id="section-rincian-kerusakan"', $content);
+        $this->assertStringContainsString('RINCIAN JENIS KERUSAKAN (PCS)', $content);
+
+        // 4. All 16 defect column headers are present
+        $defectHeaders = [
+            'Cekung',
+            'ID<br>Blong',
+            'OD<br>Blong',
+            'Tebal<br>Blong',
+            'Keropos',
+            'Keriput',
+            'Kotoran',
+            'Oleng',
+            'Pasir<br>Jatuh',
+            'Retak',
+            'Rusak<br>Bubut',
+            'Rusak<br>Drat',
+            'Serong<br>Besar',
+            'Tebal<br>Sebelah',
+            'Bocor',
+            'Lainnya',
+        ];
+        foreach ($defectHeaders as $defectHeader) {
+            $this->assertStringContainsString($defectHeader, $content, "Defect header '{$defectHeader}' must be present");
+        }
+
+        // 5. All 6 department rows in defect table are present
+        $defectDepts = ['NETTO', 'OD', 'BUBUT CNC', 'BOR', 'QC', 'GUDANG JADI'];
+        foreach ($defectDepts as $deptName) {
+            $this->assertStringContainsString(">{$deptName}</td>", $content);
+        }
+    }
+
+    /**
+     * KITIR TEST 18: Selecting Kitir Lama via query parameter activates data-design="lama".
+     */
+    public function test_kitir_dual_design_switch_to_lama_via_query_parameter(): void
+    {
+        $plan = $this->createPlan();
+        $order = SandCastingCastingOrder::create(['casting_order_number' => 'PCOR-LAM', 'scheduled_date' => '2026-09-14', 'status' => 'ISSUED', 'created_by' => $this->ppicUser->id]);
+        $orderLine = $order->lines()->create(['production_plan_id' => $plan->id, 'qty_ordered' => 10, 'code' => $plan->code, 'item_name' => $plan->item_name]);
+        $result = SandCastingCastingResult::create(['heat_number' => 'H-LAM', 'cast_date' => '2026-09-14', 'recorded_by' => $this->ppicUser->id]);
+        $line = $result->lines()->create([
+            'sand_casting_casting_order_line_id' => $orderLine->id,
+            'production_plan_id' => $plan->id,
+            'traveler_number' => 'KTR-LAM',
+            'qty_good' => 10,
+        ]);
+
+        $response = $this->actingAs($this->ppicUser)->get(route('sand-casting.casting-results.kitir', [
+            'castingResult' => $result,
+            'line' => $line,
+            'design' => 'lama',
+        ]));
+        $response->assertOk();
+
+        $content = $response->getContent();
+
+        // 1. data-design is 'lama' on body
+        $this->assertStringContainsString('data-design="lama"', $content);
+
+        // 2. Both switcher buttons remain available
+        $this->assertStringContainsString('id="btn-design-lama"', $content);
+        $this->assertStringContainsString('id="btn-design-upgrade"', $content);
+
+        // 3. Existing traveler, heat, and process table remain fully available
+        $this->assertStringContainsString('KTR-LAM', $content);
+        $this->assertStringContainsString('H-LAM', $content);
+        $this->assertStringContainsString('FR/PPIC/11-01/09/26-00-01', $content);
+    }
+
+    /**
+     * KITIR TEST 19: Selecting Kitir Upgrade via query parameter explicitly activates data-design="upgrade".
+     */
+    public function test_kitir_dual_design_switch_to_upgrade_via_query_parameter(): void
+    {
+        $plan = $this->createPlan();
+        $order = SandCastingCastingOrder::create(['casting_order_number' => 'PCOR-UPG2', 'scheduled_date' => '2026-09-14', 'status' => 'ISSUED', 'created_by' => $this->ppicUser->id]);
+        $orderLine = $order->lines()->create(['production_plan_id' => $plan->id, 'qty_ordered' => 10, 'code' => $plan->code, 'item_name' => $plan->item_name]);
+        $result = SandCastingCastingResult::create(['heat_number' => 'H-UPG2', 'cast_date' => '2026-09-14', 'recorded_by' => $this->ppicUser->id]);
+        $line = $result->lines()->create([
+            'sand_casting_casting_order_line_id' => $orderLine->id,
+            'production_plan_id' => $plan->id,
+            'traveler_number' => 'KTR-UPG2',
+            'qty_good' => 10,
+        ]);
+
+        $response = $this->actingAs($this->ppicUser)->get(route('sand-casting.casting-results.kitir', [
+            'castingResult' => $result,
+            'line' => $line,
+            'design' => 'upgrade',
+        ]));
+        $response->assertOk();
+
+        $content = $response->getContent();
+        $this->assertStringContainsString('data-design="upgrade"', $content);
+        $this->assertStringContainsString('RINCIAN JENIS KERUSAKAN (PCS)', $content);
+    }
 }
