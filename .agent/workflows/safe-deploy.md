@@ -68,10 +68,9 @@ docker compose exec app php artisan cache:clear
 docker compose exec app php artisan migrate
 
 # Re-cache untuk production
-, 
-```
-
-### STEP 4: Verifikasi
+docker compose exec app php artisan config:cache
+docker compose exec app php artisan route:cache
+### STEP 4: Verifikas,inii
 
 1. Buka aplikasi di browser
 2. Cek apakah fitur baru berfungsi
