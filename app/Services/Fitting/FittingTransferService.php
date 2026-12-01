@@ -2,6 +2,7 @@
 
 namespace App\Services\Fitting;
 
+use App\Jobs\SyncFittingTransferToMasterDataJob;
 use App\Models\FittingItem;
 use App\Models\FittingItemAllocation;
 use App\Models\FittingKitirDecision;
@@ -82,15 +83,20 @@ class FittingTransferService
             }
         }
 
+        $wasCreated = false;
+
         try {
-            return FittingTransferNumberGenerator::runInTransactionWithRetry(function () use (
+            $transfer = FittingTransferNumberGenerator::runInTransactionWithRetry(function () use (
                 $kitirIds,
                 $parsedLinesByKitirId,
                 $user,
                 $cleanNotes,
                 $cleanIdempotencyKey,
-                $parsedDate
+                $parsedDate,
+                &$wasCreated
             ) {
+                $wasCreated = false;
+
                 // Pre-read immutable parent Casting Result IDs so parent rows are locked BEFORE child Kitir rows
                 $castingResultIds = LostWaxKitir::whereIn('id', $kitirIds)
                     ->pluck('lost_wax_casting_result_id')
@@ -260,6 +266,7 @@ class FittingTransferService
                     'notes' => $cleanNotes,
                     'idempotency_key' => $cleanIdempotencyKey,
                 ]);
+                $wasCreated = true;
 
                 // 7. Create FittingItem (initial stage: netto_pf) + FittingItemAllocation snapshots
                 foreach ($preparedItems as $entry) {
@@ -328,6 +335,13 @@ class FittingTransferService
 
             throw $e;
         }
+
+        // Dispatch asynchronous sync job to Master Data KPI after commit
+        if ($wasCreated) {
+            SyncFittingTransferToMasterDataJob::dispatch($transfer->id)->afterCommit();
+        }
+
+        return $transfer;
     }
 
     /**
