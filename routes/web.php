@@ -213,6 +213,13 @@ Route::middleware(['auth'])->group(function () {
             // Rack Monitoring
             Route::get('/rack-monitor', [\App\Http\Controllers\LostWax\RackMonitorController::class, 'index'])->name('rack-monitor.index');
 
+            // Layer Control Report Generator
+            Route::get('/layer-control-reports', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'index'])->name('layer-control-reports.index');
+            Route::post('/layer-control-reports/preview', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'preview'])->name('layer-control-reports.preview');
+            Route::post('/layer-control-reports/confirm', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'confirm'])->name('layer-control-reports.confirm');
+            Route::get('/layer-control-reports/{report}', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'show'])->name('layer-control-reports.show');
+            Route::get('/layer-control-reports/{report}/print', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'print'])->name('layer-control-reports.print');
+
             // Antrean & Dokumen Barang Siap Oven
             Route::get('/reports/ready-for-oven', [\App\Http\Controllers\LostWax\ReadyForOvenController::class, 'index'])->name('reports.ready-for-oven.index');
             Route::get('/reports/ready-for-oven/print', [\App\Http\Controllers\LostWax\ReadyForOvenController::class, 'print'])->name('reports.ready-for-oven.print');

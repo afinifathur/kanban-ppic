@@ -465,10 +465,31 @@ class TreeController extends Controller
             }
         }
 
-        $tree->update([
-            'rack_id' => $validated['rack_id'],
-            'rack_assigned_at' => $validated['rack_id'] ? now() : null,
-        ]);
+        $lockedResponse = \DB::transaction(function () use ($tree, $validated) {
+            $lockedTree = \App\Models\LostWaxTree::whereKey($tree->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedTree->hasValidLayer1Scan()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Rack assignment terkunci karena tree sudah melakukan scan Layer 1 yang valid.',
+                ], 422);
+            }
+
+            $lockedTree->update([
+                'rack_id' => $validated['rack_id'],
+                'rack_assigned_at' => $validated['rack_id'] ? now() : null,
+            ]);
+
+            return null;
+        });
+
+        if ($lockedResponse !== null) {
+            return $lockedResponse;
+        }
+
+        $tree->refresh();
 
         $count = $validated['rack_id']
             ? \App\Models\LostWaxTree::where('rack_id', $validated['rack_id'])->count()
@@ -508,9 +529,14 @@ class TreeController extends Controller
         $successList = [];
         $failList = [];
 
-        \DB::transaction(function () use ($validated, &$successList, &$failList) {
-            foreach ($validated['tree_ids'] as $id) {
-                $tree = \App\Models\LostWaxTree::find($id);
+        $sortedTreeIds = array_values(array_unique(array_map('intval', $validated['tree_ids'])));
+        sort($sortedTreeIds, SORT_NUMERIC);
+
+        \DB::transaction(function () use ($sortedTreeIds, $validated, &$successList, &$failList) {
+            foreach ($sortedTreeIds as $id) {
+                $tree = \App\Models\LostWaxTree::whereKey($id)
+                    ->lockForUpdate()
+                    ->first();
                 if (! $tree) {
                     $failList[] = [
                         'id' => $id,
@@ -523,6 +549,16 @@ class TreeController extends Controller
 
                 try {
                     $this->authorizeTree($tree);
+
+                    if ($tree->hasValidLayer1Scan()) {
+                        $failList[] = [
+                            'id' => $id,
+                            'barcode' => $tree->barcode,
+                            'reason' => 'Rack assignment terkunci karena Layer 1 sudah discan.',
+                        ];
+
+                        continue;
+                    }
 
                     $tree->update([
                         'rack_id' => $validated['rack_id'],

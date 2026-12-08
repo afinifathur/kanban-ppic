@@ -62,6 +62,18 @@ class LostWaxTree extends Model
         return $this->belongsTo(LostWaxCoatingRack::class, 'rack_id');
     }
 
+    /**
+     * Check whether this tree has at least one valid, successful, non-void Layer 1 scan.
+     */
+    public function hasValidLayer1Scan(): bool
+    {
+        return $this->scanEvents()
+            ->where('stage', 'layer_1')
+            ->where('result', 'success')
+            ->whereDoesntHave('void')
+            ->exists();
+    }
+
     public function getHumanBarcodeAttribute(): string
     {
         $barcode = $this->barcode;
@@ -81,6 +93,11 @@ class LostWaxTree extends Model
     public function scanEvents()
     {
         return $this->hasMany(LostWaxScanEvent::class, 'tree_id');
+    }
+
+    public function layerControlReportItem()
+    {
+        return $this->hasOne(LostWaxLayerControlReportItem::class, 'lost_wax_tree_id');
     }
 
     public function defects()

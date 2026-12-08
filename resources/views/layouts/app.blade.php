@@ -805,6 +805,14 @@
                             </a>
                         </li>
                         <li>
+                            <a href="{{ route('lost-wax.layer-control-reports.index') }}"
+                                class="sidebar-link flex items-center pl-10 pr-6 py-2 hover:bg-slate-800 {{ request()->routeIs('lost-wax.layer-control-reports.*') ? 'text-white font-medium border-l-2 border-amber-400' : 'text-slate-300' }}"
+                                title="Layer Control Report">
+                                <i class="fas fa-layer-group w-4 shrink-0 text-center text-xs opacity-70 mr-2"></i>
+                                <span class="text-sm sidebar-text">Layer Control Report</span>
+                            </a>
+                        </li>
+                        <li>
                             <a href="{{ route('lost-wax.production-status') }}"
                                 class="sidebar-link flex items-center pl-10 pr-6 py-2 hover:bg-slate-800 {{ request()->routeIs('lost-wax.production-status') ? 'text-white font-medium border-l-2 border-amber-400' : 'text-slate-300' }}"
                                 title="Production Status">
