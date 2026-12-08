@@ -24,6 +24,8 @@ class LostWaxProductionReportService
         'layer_6' => 'Lapisan 6',
         'layer_7' => 'Lapisan 7',
         'oven' => 'Oven',
+        'siap_cor' => 'Siap Cor',
+        'cor' => 'Cor',
     ];
 
     public static function getStageOrder(string $stage): int
@@ -39,6 +41,8 @@ class LostWaxProductionReportService
             'layer_6' => 8,
             'layer_7' => 9,
             'oven' => 10,
+            'siap_cor' => 11,
+            'cor' => 12,
         ];
 
         return $order[$stage] ?? 99;
@@ -228,8 +232,8 @@ class LostWaxProductionReportService
         // -------------------------------------------------------------
         $scanStages = [];
         if ($selectedStage === 'all') {
-            $scanStages = ['layer_1', 'layer_2', 'layer_3', 'layer_4', 'layer_5', 'layer_6', 'layer_7', 'oven'];
-        } elseif (in_array($selectedStage, ['layer_1', 'layer_2', 'layer_3', 'layer_4', 'layer_5', 'layer_6', 'layer_7', 'oven'], true)) {
+            $scanStages = ['layer_1', 'layer_2', 'layer_3', 'layer_4', 'layer_5', 'layer_6', 'layer_7', 'oven', 'siap_cor'];
+        } elseif (in_array($selectedStage, ['layer_1', 'layer_2', 'layer_3', 'layer_4', 'layer_5', 'layer_6', 'layer_7', 'oven', 'siap_cor'], true)) {
             $scanStages = [$selectedStage];
         }
 
@@ -273,12 +277,19 @@ class LostWaxProductionReportService
             }
 
             $scanEvents = $scanEventsQuery->get();
+            $seenTreeStage = [];
 
             foreach ($scanEvents as $event) {
                 $tree = $event->tree;
                 if (! $tree) {
                     continue;
                 }
+
+                $dedupKey = $tree->id.'__'.$event->stage;
+                if (isset($seenTreeStage[$dedupKey])) {
+                    continue;
+                }
+                $seenTreeStage[$dedupKey] = true;
 
                 $stage = $event->stage;
                 $stageLabel = self::STAGES[$stage] ?? ucfirst(str_replace('_', ' ', (string) $stage));
@@ -325,6 +336,10 @@ class LostWaxProductionReportService
                     $itemName = $plan?->item_name ?? $tree->getSourceProduct() ?? '-';
                     $weight = (float) ($plan?->weight ?? $wo?->itemReference?->unit_weight_snapshot ?? 0.0);
 
+                    $qtyProcessed = ($stage === 'siap_cor' && $event->scanned_qty !== null && (int) $event->scanned_qty > 0)
+                        ? (int) $event->scanned_qty
+                        : (int) $tree->quantity;
+
                     $rawEntries->push([
                         'stage' => $stage,
                         'stage_label' => $stageLabel,
@@ -334,9 +349,89 @@ class LostWaxProductionReportService
                         'item_name' => (string) $itemName,
                         'barcode' => $eventBarcode,
                         'weight' => $weight,
-                        'qty_processed' => (int) $tree->quantity,
+                        'qty_processed' => $qtyProcessed,
                     ]);
                 }
+            }
+        }
+
+        // -------------------------------------------------------------
+        // 3B. STAGE: COR (LostWaxCastingResult + LostWaxCastingResultTree)
+        // -------------------------------------------------------------
+        if ($selectedStage === 'all' || $selectedStage === 'cor') {
+            $corTreesQuery = \App\Models\LostWaxCastingResultTree::with([
+                'castingResult',
+                'tree.printOrderLine.productionPlan',
+                'tree.workOrder.itemReference',
+                'tree.allocations.printOrderLine.productionPlan',
+            ])
+                ->whereHas('castingResult', function ($q) use ($dateFrom, $dateTo) {
+                    $q->where('status', 'COMPLETED')
+                        ->whereDate('cast_date', '>=', $dateFrom)
+                        ->whereDate('cast_date', '<=', $dateTo);
+                });
+
+            if ($scope) {
+                $corTreesQuery->whereHas('tree', function ($t) use ($scope) {
+                    $t->where(function ($q) use ($scope) {
+                        $q->whereHas('printOrderLine.productionPlan', fn ($p) => $p->where('product_scope', $scope))
+                            ->orWhereHas('allocations.printOrderLine.productionPlan', fn ($p) => $p->where('product_scope', $scope))
+                            ->orWhereHas('workOrder', function ($w) use ($scope) {
+                                if ($scope === 'FLANGE_STAINLESS') {
+                                    $w->whereIn('family_code', ['3', '4']);
+                                } elseif ($scope === 'FLANGE_BESI') {
+                                    $w->whereIn('family_code', ['6']);
+                                } elseif ($scope === 'FITTING_STAINLESS') {
+                                    $w->whereIn('family_code', ['1', '2']);
+                                } else {
+                                    $w->whereRaw('1=0');
+                                }
+                            });
+                    });
+                });
+            }
+
+            $corTrees = $corTreesQuery->get();
+
+            foreach ($corTrees as $corRow) {
+                $tree = $corRow->tree;
+                $line = $tree?->printOrderLine;
+                $plan = $line?->productionPlan;
+                $wo = $tree?->workOrder;
+
+                $prodCode = trim((string) ($corRow->production_code ?: ($plan?->code ?? $tree?->getSourceCode() ?? '-')));
+                $customerCode = trim((string) ($corRow->customer ?: ($plan?->customer ?? $tree?->getSourceCustomer() ?? '-')));
+                $itemName = trim((string) ($corRow->item_name ?: ($plan?->item_name ?? $tree?->getSourceProduct() ?? '-')));
+
+                $weight = (float) ($plan?->weight ?? 0.0);
+                if ($weight <= 0.0 && $tree && $tree->allocations->isNotEmpty()) {
+                    $matchingAlloc = $tree->allocations->first(function ($alloc) use ($prodCode) {
+                        $aCode = $alloc->printOrderLine?->productionPlan?->code ?? $alloc->printOrderLine?->code;
+
+                        return $aCode === $prodCode;
+                    }) ?? $tree->allocations->first();
+                    $weight = (float) ($matchingAlloc?->printOrderLine?->productionPlan?->weight ?? 0.0);
+                }
+                if ($weight <= 0.0) {
+                    $weight = (float) ($wo?->itemReference?->unit_weight_snapshot ?? 0.0);
+                }
+
+                $corDefectKey = $prodCode.'__cor';
+                $defectsMap[$corDefectKey] = ($defectsMap[$corDefectKey] ?? 0) + (int) $corRow->defect_pcs;
+
+                $corBarcode = (string) ($corRow->barcode ?: $tree?->barcode ?: ($corRow->lost_wax_tree_id ? 'TREE-'.$corRow->lost_wax_tree_id : null));
+
+                $rawEntries->push([
+                    'stage' => 'cor',
+                    'stage_label' => 'Cor',
+                    'stage_order' => self::getStageOrder('cor'),
+                    'production_code' => $prodCode,
+                    'customer_code' => $customerCode,
+                    'item_name' => $itemName,
+                    'barcode' => $corBarcode,
+                    'weight' => $weight,
+                    'qty_processed' => (int) $corRow->quantity_pcs,
+                ]);
             }
         }
 

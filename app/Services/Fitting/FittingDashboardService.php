@@ -720,4 +720,86 @@ class FittingDashboardService
 
         return null;
     }
+
+    /**
+     * Get today's QC (qc_pf) summary for Executive Dashboard without altering Zone 4 payload.
+     *
+     * @return array{
+     *     good_pcs: int,
+     *     ng_pcs: int,
+     *     total_pcs: int,
+     *     good_kg: float|null,
+     *     ng_kg: float|null,
+     *     total_kg: float|null,
+     *     kg_status: string,
+     *     total_items: int,
+     *     missing_weight_count: int
+     * }
+     */
+    public function getTodayQcSummary(?string $todayStr = null): array
+    {
+        $dateStr = $todayStr ?? Carbon::now(self::TIMEZONE)->toDateString();
+
+        $executions = FittingStageExecution::query()
+            ->with(['fittingItem.productionPlan'])
+            ->where('stage', FittingItem::STAGE_QC_PF)
+            ->whereNotNull('physical_done_at')
+            ->whereBetween('physical_done_at', [$dateStr.' 00:00:00', $dateStr.' 23:59:59'])
+            ->whereHas('fittingItem', fn ($q) => $q->where('status', FittingItem::STATUS_ACTIVE))
+            ->orderBy('physical_done_at', 'asc')
+            ->get()
+            ->groupBy('fitting_item_id');
+
+        $goodPcs = 0;
+        $ngPcs = 0;
+        $goodKg = 0.0;
+        $ngKg = 0.0;
+        $totalItems = 0;
+        $missingWeightCount = 0;
+
+        foreach ($executions as $itemExecs) {
+            $exec = $itemExecs->last();
+            $item = $exec?->fittingItem;
+            if (! $item) {
+                continue;
+            }
+
+            $totalItems++;
+            $gQty = (int) $exec->good_qty;
+            $dQty = (int) $exec->defect_qty;
+            $goodPcs += $gQty;
+            $ngPcs += $dQty;
+
+            $unitWeight = $this->resolveEffectiveUnitWeightKg($item);
+            if ($unitWeight === null || $unitWeight <= 0) {
+                if (($gQty + $dQty) > 0) {
+                    $missingWeightCount++;
+                }
+
+                continue;
+            }
+
+            $goodKg += ($gQty * $unitWeight);
+            $ngKg += ($dQty * $unitWeight);
+        }
+
+        $kgStatus = 'complete';
+        if ($totalItems === 0 || ($missingWeightCount === $totalItems && ($goodPcs + $ngPcs) > 0)) {
+            $kgStatus = $totalItems === 0 ? 'complete' : 'unavailable';
+        } elseif ($missingWeightCount > 0) {
+            $kgStatus = 'partial';
+        }
+
+        return [
+            'good_pcs' => $goodPcs,
+            'ng_pcs' => $ngPcs,
+            'total_pcs' => $goodPcs + $ngPcs,
+            'good_kg' => $kgStatus === 'unavailable' ? null : round($goodKg, 2),
+            'ng_kg' => $kgStatus === 'unavailable' ? null : round($ngKg, 2),
+            'total_kg' => $kgStatus === 'unavailable' ? null : round($goodKg + $ngKg, 2),
+            'kg_status' => $kgStatus,
+            'total_items' => $totalItems,
+            'missing_weight_count' => $missingWeightCount,
+        ];
+    }
 }

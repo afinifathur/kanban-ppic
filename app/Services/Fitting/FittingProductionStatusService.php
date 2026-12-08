@@ -268,9 +268,13 @@ class FittingProductionStatusService
         ];
         $totalGd = 0;
         $pfktrNumbers = [];
+        $travelerCompletedMap = [];
 
         // 1. Process Single-Allocation PFKTRs
         foreach ($singleItems as $item) {
+            if ($item->status !== FittingItem::STATUS_ACTIVE) {
+                continue;
+            }
             $pfktrNumbers[] = $item->traveler_number;
             $itemQtyTransferred = (int) $item->qty_transferred;
             $totalTransferred += $itemQtyTransferred;
@@ -281,6 +285,7 @@ class FittingProductionStatusService
             // Sequential stage progression
             $currentEffective = $itemQtyTransferred;
             $isCompleted = ($item->current_stage === FittingItem::STAGE_COMPLETED);
+            $travelerCompletedMap[(int) $item->id] = $isCompleted;
 
             foreach (FittingItem::STAGES as $stage) {
                 if ($stage === FittingItem::STAGE_GUDANG_JADI_PF) {
@@ -333,6 +338,7 @@ class FittingProductionStatusService
             $execByStage = $parentExecs->keyBy(fn ($e) => FittingQuantityResolverService::normalizeStageName($e->stage));
 
             $isCompleted = ($parentItem->current_stage === FittingItem::STAGE_COMPLETED);
+            $travelerCompletedMap[(int) $parentItem->id] = $isCompleted;
 
             // Compute sequential mass balance per allocation
             $planPortion = $this->resolveMultiAllocationPortionForPlan(
@@ -367,8 +373,10 @@ class FittingProductionStatusService
         $shortage = max(0, $poTarget - $availableGood);
         $kitirBadge = $shortage > 0 ? 'KITIR' : '';
 
-        // Status is COMPLETED if Gudang Jadi >= Target PO
-        $status = ($totalGd >= $poTarget) ? 'COMPLETED' : 'ACTIVE';
+        // Status is COMPLETED when at least one active PFKTR exists and ALL active PFKTRs have reached STAGE_COMPLETED
+        $hasActiveTravelers = count($travelerCompletedMap) > 0;
+        $allTravelersCompleted = $hasActiveTravelers && ! in_array(false, $travelerCompletedMap, true);
+        $status = $allTravelersCompleted ? 'COMPLETED' : 'ACTIVE';
 
         // Line resolution (from SPK, fallback to first item/allocation line)
         $lineNum = FittingItem::normalizeLineNumber($plan->line_number);

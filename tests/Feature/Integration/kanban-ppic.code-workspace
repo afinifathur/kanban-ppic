@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "../../.."
+		},
+		{
+			"path": "../../../../kpi-bubut"
+		},
+		{
+			"path": "../../../../masterdataKPI"
+		}
+	],
+	"settings": {}
+}

@@ -230,6 +230,8 @@ class SandCastingProductionReportService
             $defectPcs = 0;
             $goodPcs = 0;
             $weightKg = 0.0;
+            $defectWeightKg = 0.0;
+            $missingWeightCount = 0;
 
             $breakdown = [
                 'local' => ['pcs' => 0, 'kg' => 0.0],
@@ -286,6 +288,10 @@ class SandCastingProductionReportService
                     $defectPcs += $totalDefectForLine;
                     $goodPcs += $effectiveGood;
                     $weightKg += ($effectiveGood * $w);
+                    $defectWeightKg += ($totalDefectForLine * $w);
+                    if ($w <= 0.0 && ($effectiveGood + $totalDefectForLine) > 0) {
+                        $missingWeightCount++;
+                    }
 
                     $custName = $lineModel?->productionPlan?->customer ?: ($lineModel?->castingOrderLine?->customer ?? '');
                     $cat = \App\Models\Customer::resolveCategory($custName, $categoryMap);
@@ -326,6 +332,8 @@ class SandCastingProductionReportService
                 'defect_pcs' => $defectPcs,
                 'good_pcs' => $goodPcs,
                 'weight_kg' => $totalWeightKg,
+                'defect_kg' => round($defectWeightKg, 2),
+                'missing_weight_count' => $missingWeightCount,
                 'defect_rate' => $defectRate,
                 'breakdown' => [
                     'local' => [

@@ -234,6 +234,8 @@ class SandCastingDashboardService
                 'good_ton' => round($weightKg / 1000, 2),
                 'good_tonnage' => round($weightKg / 1000, 2),
                 'defect_pcs' => (int) $stg['defect_pcs'],
+                'defect_kg' => round((float) ($stg['defect_kg'] ?? 0.0), 4),
+                'missing_weight_count' => (int) ($stg['missing_weight_count'] ?? 0),
                 'defect_rate' => (float) $stg['defect_rate'],
                 'defect_rate_pct' => (float) $stg['defect_rate'],
                 'breakdown' => [

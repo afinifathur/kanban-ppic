@@ -1,216 +1,217 @@
 @extends('layouts.app')
 
 @section('top_bar')
-    <div>
-        <h1 class="text-lg font-bold text-slate-800 leading-tight">Dashboard Produksi</h1>
-        <p class="text-gray-500 text-[10px]">Monitoring distribusi dan perpindahan produksi</p>
+    <div class="flex items-center justify-between w-full">
+        <div>
+            <h1 class="text-lg font-bold text-slate-800 leading-tight">Executive Production Dashboard</h1>
+            <p class="text-slate-500 text-xs">
+                Periode: <span class="font-semibold text-slate-700">Today ({{ $dashboardData['meta']['formatted_date'] ?? '-' }})</span>
+            </p>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-slate-500">
+            <span id="execLoadingIndicator" class="hidden items-center gap-1.5 text-blue-600 font-medium">
+                <i class="fas fa-circle-notch fa-spin"></i> Memperbarui...
+            </span>
+            <div>
+                Terakhir diperbarui: <span id="execLastUpdated" class="font-semibold text-slate-700">{{ $dashboardData['meta']['last_updated'] ?? '-' }}</span>
+            </div>
+            <button type="button" id="execManualRefreshBtn"
+                class="px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-medium transition-colors"
+                title="Perbarui data">
+                <i class="fas fa-sync-alt"></i>
+            </button>
+        </div>
     </div>
 @endsection
 
 @section('content')
-    <div class="p-0 h-full overflow-y-auto">
-
-        <!-- Top Stats Cards -->
-        <div class="grid grid-cols-6 gap-4 mb-6">
-            @foreach($depts as $dept)
-                <div class="bg-white rounded-lg shadow p-4 border-l-4 border-blue-500">
-                    <h3 class="font-bold text-gray-700 mb-2">{{ $dept === 'cor' ? 'Rencana Cor' : ucfirst($dept) }}</h3>
-                    <div class="flex justify-between items-end">
-                        <div class="text-gray-500 text-xs">PCS:</div>
-                        <div class="font-bold text-lg">{{ number_format($stats[$dept]['total_pcs'] ?? 0) }}</div>
-                    </div>
-                    <div class="flex justify-between items-end">
-                        <div class="text-gray-500 text-xs">KG:</div>
-                        <div class="font-bold text-green-600">{{ number_format($stats[$dept]['total_kg'] ?? 0) }}</div>
-                    </div>
-                </div>
-            @endforeach
+    <div class="p-2 md:p-4 h-full overflow-y-auto">
+        <div id="execErrorBanner" class="hidden mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between">
+            <span><i class="fas fa-exclamation-triangle mr-2"></i><span id="execErrorMessage">Gagal memperbarui data dashboard.</span></span>
+            <button type="button" onclick="fetchExecutiveDashboard(true)" class="underline font-semibold ml-4">Coba lagi</button>
         </div>
 
-        <!-- Charts Row 1: Distribution -->
-        <div class="grid grid-cols-2 gap-6 mb-6">
-            <div class="bg-white rounded-lg shadow p-4">
-                <h3 class="font-bold text-gray-700 mb-4">Distribusi PCS per Departemen</h3>
-                <div class="relative h-64">
-                    <canvas id="distPcsChart"></canvas>
-                </div>
-            </div>
-            <div class="bg-white rounded-lg shadow p-4">
-                <h3 class="font-bold text-gray-700 mb-4">Distribusi KG per Departemen</h3>
-                <div class="relative h-64">
-                    <canvas id="distKgChart"></canvas>
-                </div>
-            </div>
-        </div>
-
-        <!-- Charts Row 2: 12 Individual Movement Charts (6 Stages x 2 Metrics) -->
-        <h2 class="text-xl font-bold text-gray-800 mb-4 mt-8 flex items-center gap-2">
-            <i class="fas fa-chart-line text-blue-600"></i> Detail Perpindahan Produksi (7 Hari)
-        </h2>
-
-        <div class="space-y-8 pb-12">
-            @foreach($stages as $stageKey => $stageName)
-                <div class="grid grid-cols-2 gap-6">
-                    <!-- PCS Chart for this stage -->
-                    <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-5 hover:shadow-md transition-shadow">
-                        <div class="flex justify-between items-center mb-4">
-                            <h3 class="font-bold text-slate-700">{{ $stageName }} (PCS)</h3>
-                            <span
-                                class="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded uppercase tracking-wider">Unit:
-                                PCS</span>
+        <div id="execCardsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            @foreach(['lost_wax', 'sand_casting', 'fitting'] as $key)
+                @php($card = $dashboardData['cards'][$key] ?? [])
+                <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 flex flex-col justify-between" data-system="{{ $key }}">
+                    <div>
+                        <div class="flex items-start justify-between gap-3 mb-4">
+                            <div>
+                                <h2 class="text-lg font-bold text-slate-800">{{ $card['system'] ?? '-' }}</h2>
+                                <p class="text-xs font-medium text-slate-500 uppercase tracking-wider mt-0.5">
+                                    Checkpoint: <span class="text-slate-700">{{ $card['checkpoint'] ?? '-' }}</span>
+                                </p>
+                            </div>
+                            <span class="js-kg-badge inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold
+                                @if(($card['kg_status'] ?? 'complete') === 'complete') bg-emerald-50 text-emerald-700 border border-emerald-200
+                                @elseif(($card['kg_status'] ?? '') === 'partial') bg-amber-50 text-amber-700 border border-amber-200
+                                @else bg-slate-100 text-slate-600 border border-slate-200 @endif">
+                                @if(($card['kg_status'] ?? 'complete') === 'complete')
+                                    KG: Complete
+                                @elseif(($card['kg_status'] ?? '') === 'partial')
+                                    KG: Partial
+                                @else
+                                    KG: Unavailable
+                                @endif
+                            </span>
                         </div>
-                        <div class="relative h-48">
-                            <canvas id="chart_pcs_{{ $stageKey }}"></canvas>
-                        </div>
+
+                        @if(!($card['authorized'] ?? false))
+                            <div class="py-8 text-center text-sm text-slate-400 border border-dashed border-slate-200 rounded-lg">
+                                <i class="fas fa-lock mb-2 text-lg"></i>
+                                <p>Anda tidak memiliki akses ke sistem ini.</p>
+                            </div>
+                        @else
+                            <!-- Primary Totals -->
+                            <div class="grid grid-cols-2 gap-4 p-4 rounded-lg bg-slate-50 border border-slate-100 mb-4">
+                                <div>
+                                    <div class="text-xs text-slate-500 font-medium">Total PCS</div>
+                                    <div class="js-total-pcs text-2xl font-extrabold text-slate-900 mt-0.5">
+                                        {{ number_format($card['total_pcs'] ?? 0) }}
+                                    </div>
+                                </div>
+                                <div>
+                                    <div class="text-xs text-slate-500 font-medium">
+                                        Total KG
+                                        @if(($card['kg_status'] ?? '') === 'partial')
+                                            <span class="text-[10px] text-amber-600 font-semibold">(Partial)</span>
+                                        @endif
+                                    </div>
+                                    <div class="js-total-kg text-2xl font-extrabold text-slate-900 mt-0.5">
+                                        {{ $card['total_kg'] !== null ? number_format($card['total_kg'], 2) : '-' }}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Breakdown Good vs NG -->
+                            <div class="grid grid-cols-2 gap-x-4 gap-y-3 text-sm mb-6">
+                                <div class="flex justify-between items-center border-b border-slate-100 pb-2">
+                                    <span class="text-slate-500">Good PCS</span>
+                                    <span class="js-good-pcs font-bold text-emerald-700">{{ number_format($card['good_pcs'] ?? 0) }}</span>
+                                </div>
+                                <div class="flex justify-between items-center border-b border-slate-100 pb-2">
+                                    <span class="text-slate-500">NG PCS</span>
+                                    <span class="js-ng-pcs font-bold text-rose-600">{{ number_format($card['ng_pcs'] ?? 0) }}</span>
+                                </div>
+                                <div class="flex justify-between items-center">
+                                    <span class="text-slate-500">Good KG</span>
+                                    <span class="js-good-kg font-bold text-emerald-700">
+                                        {{ $card['good_kg'] !== null ? number_format($card['good_kg'], 2) : '-' }}
+                                    </span>
+                                </div>
+                                <div class="flex justify-between items-center">
+                                    <span class="text-slate-500">NG KG</span>
+                                    <span class="js-ng-kg font-bold text-rose-600">
+                                        {{ $card['ng_kg'] !== null ? number_format($card['ng_kg'], 2) : '-' }}
+                                    </span>
+                                </div>
+                            </div>
+                        @endif
                     </div>
 
-                    <!-- KG Chart for this stage -->
-                    <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-5 hover:shadow-md transition-shadow">
-                        <div class="flex justify-between items-center mb-4">
-                            <h3 class="font-bold text-slate-700">{{ $stageName }} (KG)</h3>
-                            <span
-                                class="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded uppercase tracking-wider">Unit:
-                                KG</span>
-                        </div>
-                        <div class="relative h-48">
-                            <canvas id="chart_kg_{{ $stageKey }}"></canvas>
-                        </div>
+                    <div class="pt-3 border-t border-slate-100">
+                        <a href="{{ $card['url'] ?? '#' }}"
+                            class="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white transition-colors">
+                            <span>Buka Dashboard Operasional</span>
+                            <i class="fas fa-arrow-right text-[10px]"></i>
+                        </a>
                     </div>
                 </div>
             @endforeach
         </div>
     </div>
 
-    <script src="{{ asset('js/chart.min.js') }}"></script>
     <script>
-        const depts = @json($depts);
-        const stats = @json($stats);
-        const dates = @json($dates);
-        const lineStats = @json($lineStats);
-        const stagesList = @json($stages);
+        const EXEC_DASHBOARD_URL = @json(route('dashboard.data'));
+        const REFRESH_INTERVAL_MS = 300000; // 300 seconds
+        let isFetchingExecutiveDashboard = false;
 
-        // 1. Distribution Charts (Donut)
-        const totalPcs = depts.reduce((acc, d) => acc + Number(stats[d]?.total_pcs || 0), 0);
-        const totalKg = depts.reduce((acc, d) => acc + Number(stats[d]?.total_kg || 0), 0);
+        function formatInt(val) {
+            return Number(val || 0).toLocaleString('en-US');
+        }
 
-        const labelsPcs = depts.map(d => {
-            let name = d === 'cor' ? 'Rencana Cor' : d.charAt(0).toUpperCase() + d.slice(1);
-            const val = Number(stats[d]?.total_pcs || 0);
-            const pct = totalPcs > 0 ? ((val / totalPcs) * 100).toFixed(1) : 0;
-            return `${name} (${pct}%)`;
-        });
+        function formatKg(val) {
+            if (val === null || val === undefined) {
+                return '-';
+            }
+            return Number(val).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
 
-        const labelsKg = depts.map(d => {
-            let name = d === 'cor' ? 'Rencana Cor' : d.charAt(0).toUpperCase() + d.slice(1);
-            const val = Number(stats[d]?.total_kg || 0);
-            const pct = totalKg > 0 ? ((val / totalKg) * 100).toFixed(1) : 0;
-            return `${name} (${pct}%)`;
-        });
+        function updateKgBadge(el, status) {
+            el.className = 'js-kg-badge inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ';
+            if (status === 'complete') {
+                el.className += 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+                el.textContent = 'KG: Complete';
+            } else if (status === 'partial') {
+                el.className += 'bg-amber-50 text-amber-700 border border-amber-200';
+                el.textContent = 'KG: Partial';
+            } else {
+                el.className += 'bg-slate-100 text-slate-600 border border-slate-200';
+                el.textContent = 'KG: Unavailable';
+            }
+        }
 
-        const dataPcs = depts.map(d => Number(stats[d]?.total_pcs || 0));
-        const dataKg = depts.map(d => Number(stats[d]?.total_kg || 0));
-        const donutColors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
+        async function fetchExecutiveDashboard(forceRefresh = false) {
+            if (isFetchingExecutiveDashboard) {
+                return;
+            }
+            isFetchingExecutiveDashboard = true;
 
-        const donutOptions = (unit) => ({
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    position: 'bottom',
-                    labels: {
-                        boxWidth: 10,
-                        font: { size: 10, weight: 'bold' },
-                        padding: 8
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function (context) {
-                            let label = context.label.split(' (')[0];
-                            const value = context.parsed;
-                            return ` ${label}: ${value.toLocaleString()} ${unit}`;
-                        }
-                    }
+            const loadingEl = document.getElementById('execLoadingIndicator');
+            const errorEl = document.getElementById('execErrorBanner');
+            loadingEl.classList.remove('hidden');
+            loadingEl.classList.add('inline-flex');
+            errorEl.classList.add('hidden');
+
+            try {
+                const url = forceRefresh ? `${EXEC_DASHBOARD_URL}?refresh=1` : EXEC_DASHBOARD_URL;
+                const response = await fetch(url, {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
                 }
+
+                const payload = await response.json();
+                if (payload.meta && payload.meta.last_updated) {
+                    document.getElementById('execLastUpdated').textContent = payload.meta.last_updated;
+                }
+
+                if (payload.cards) {
+                    Object.entries(payload.cards).forEach(([key, card]) => {
+                        const cardEl = document.querySelector(`[data-system="${key}"]`);
+                        if (!cardEl || !card.authorized) {
+                            return;
+                        }
+                        const badgeEl = cardEl.querySelector('.js-kg-badge');
+                        if (badgeEl) updateKgBadge(badgeEl, card.kg_status);
+
+                        const setTxt = (sel, txt) => {
+                            const node = cardEl.querySelector(sel);
+                            if (node) node.textContent = txt;
+                        };
+                        setTxt('.js-total-pcs', formatInt(card.total_pcs));
+                        setTxt('.js-total-kg', formatKg(card.total_kg));
+                        setTxt('.js-good-pcs', formatInt(card.good_pcs));
+                        setTxt('.js-ng-pcs', formatInt(card.ng_pcs));
+                        setTxt('.js-good-kg', formatKg(card.good_kg));
+                        setTxt('.js-ng-kg', formatKg(card.ng_kg));
+                    });
+                }
+            } catch (err) {
+                document.getElementById('execErrorMessage').textContent = 'Gagal memperbarui data dashboard. Pastikan koneksi stabil.';
+                errorEl.classList.remove('hidden');
+            } finally {
+                loadingEl.classList.add('hidden');
+                loadingEl.classList.remove('inline-flex');
+                isFetchingExecutiveDashboard = false;
             }
-        });
+        }
 
-        new Chart(document.getElementById('distPcsChart'), {
-            type: 'doughnut', data: { labels: labelsPcs, datasets: [{ data: dataPcs, backgroundColor: donutColors }] }, options: donutOptions('PCS')
-        });
-        new Chart(document.getElementById('distKgChart'), {
-            type: 'doughnut', data: { labels: labelsKg, datasets: [{ data: dataKg, backgroundColor: donutColors }] }, options: donutOptions('KG')
-        });
-
-        // 2. Individual Line Charts (12 Charts with 4 machine lines each)
-        const lineColors = {
-            1: '#3b82f6', // Blue (Line 1)
-            2: '#10b981', // Green (Line 2)
-            3: '#f59e0b', // Yellow/Orange (Line 3)
-            4: '#ef4444'  // Red (Line 4)
-        };
-
-        const chartOptions = (title) => ({
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: { intersect: false, mode: 'index' },
-            plugins: {
-                legend: {
-                    display: true,
-                    position: 'top',
-                    align: 'end',
-                    labels: { boxWidth: 8, padding: 10, font: { size: 9, weight: 'bold' }, usePointStyle: true }
-                },
-                tooltip: { backgroundColor: 'rgba(15, 23, 42, 0.9)', padding: 10 }
-            },
-            scales: {
-                y: { beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { font: { size: 8 }, color: '#94a3b8' } },
-                x: { grid: { display: false }, ticks: { font: { size: 8 }, color: '#94a3b8' } }
-            }
-        });
-
-        // Loop through stages and metrics to initialize 12 charts
-        Object.keys(stagesList).forEach(stageKey => {
-            const stageName = stagesList[stageKey];
-
-            // PCS Chart
-            new Chart(document.getElementById(`chart_pcs_${stageKey}`), {
-                type: 'line',
-                data: {
-                    labels: dates.map(d => d.split('-')[2]),
-                    datasets: [1, 2, 3, 4].map(line => ({
-                        label: 'L' + line,
-                        data: lineStats['pcs'][stageName][line],
-                        borderColor: lineColors[line],
-                        backgroundColor: lineColors[line] + '10',
-                        fill: false,
-                        tension: 0.3,
-                        pointRadius: 2,
-                        borderWidth: 1.5
-                    }))
-                },
-                options: chartOptions(stageName + ' PCS')
-            });
-
-            // KG Chart
-            new Chart(document.getElementById(`chart_kg_${stageKey}`), {
-                type: 'line',
-                data: {
-                    labels: dates.map(d => d.split('-')[2]),
-                    datasets: [1, 2, 3, 4].map(line => ({
-                        label: 'L' + line,
-                        data: lineStats['kg'][stageName][line],
-                        borderColor: lineColors[line],
-                        backgroundColor: lineColors[line] + '10',
-                        fill: false,
-                        tension: 0.3,
-                        pointRadius: 2,
-                        borderWidth: 1.5
-                    }))
-                },
-                options: chartOptions(stageName + ' KG')
-            });
-        });
-
+        document.getElementById('execManualRefreshBtn')?.addEventListener('click', () => fetchExecutiveDashboard(true));
+        setInterval(() => fetchExecutiveDashboard(false), REFRESH_INTERVAL_MS);
     </script>
 @endsection

@@ -46,7 +46,7 @@ class ProductionStatusController extends Controller
         foreach ($allRows as $r) {
             if ($r['status'] === 'ACTIVE') {
                 $activeCount++;
-            } elseif ($r['status'] === 'COMPLETED') {
+            } elseif (self::isCompletedStatus((string) ($r['status'] ?? ''))) {
                 $completedCount++;
             }
         }
@@ -56,13 +56,19 @@ class ProductionStatusController extends Controller
         if ($filter === 'active') {
             $rows = array_values(array_filter($allRows, fn ($r) => $r['status'] === 'ACTIVE'));
         } elseif ($filter === 'completed') {
-            $rows = array_values(array_filter($allRows, fn ($r) => $r['status'] === 'COMPLETED'));
+            $rows = array_values(array_filter($allRows, fn ($r) => self::isCompletedStatus((string) ($r['status'] ?? ''))));
         } else {
             $rows = $allRows;
         }
 
         // Derive options for each dimension in-memory from the already loaded collection to prevent N+1 queries, respecting current tab status
-        $optionsRows = ($filter === 'all') ? $allRows : array_values(array_filter($allRows, fn ($r) => $r['status'] === strtoupper($filter)));
+        if ($filter === 'all') {
+            $optionsRows = $allRows;
+        } elseif ($filter === 'completed') {
+            $optionsRows = array_values(array_filter($allRows, fn ($r) => self::isCompletedStatus((string) ($r['status'] ?? ''))));
+        } else {
+            $optionsRows = array_values(array_filter($allRows, fn ($r) => $r['status'] === strtoupper($filter)));
+        }
 
         $allCodes = collect($optionsRows)->pluck('code')->merge($codes)->unique()->filter(fn ($val) => $val !== '' && $val !== null && $val !== '-')->sort()->values()->toArray();
         $allCustomers = collect($optionsRows)->pluck('customer')->merge($customers)->unique()->filter(fn ($val) => $val !== '' && $val !== null && $val !== '-')->sort()->values()->toArray();
@@ -74,6 +80,11 @@ class ProductionStatusController extends Controller
             'allCodes', 'allCustomers', 'allPos', 'allAisi',
             'activeCount', 'completedCount', 'totalCount'
         ));
+    }
+
+    public static function isCompletedStatus(string $status): bool
+    {
+        return str_starts_with($status, 'COMPLETED') || $status === 'CLOSED (MANUAL)';
     }
 
     public function trees(Request $request)
