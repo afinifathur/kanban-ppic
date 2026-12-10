@@ -21,6 +21,8 @@ class DatabaseSeeder extends Seeder
             SandCastingSpvUserSeeder::class,
             SandCastingQcUserSeeder::class,
             SandCastingPpicUserSeeder::class,
+            LostWaxCastingResultCorrectionPermissionSeeder::class,
+            LostWaxLayerControlReportRevisionPermissionSeeder::class,
         ]);
     }
 }

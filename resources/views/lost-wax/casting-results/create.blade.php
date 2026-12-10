@@ -22,6 +22,10 @@
         </div>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
+        <a href="{{ route('lost-wax.casting-results.mobile') }}"
+           class="inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs">
+            <i class="fas fa-mobile-alt mr-1.5"></i> Mode Scan Mobile
+        </a>
         <a href="{{ route('lost-wax.casting-results.index') }}"
            class="inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition shadow-xs">
             <i class="fas fa-history mr-1.5 text-slate-500"></i> Riwayat Hasil Cor

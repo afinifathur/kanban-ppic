@@ -392,7 +392,7 @@
                         <td class="text-center mono">{{ $layer['scan_date'] ?? '' }}</td>
                         <td class="text-left bold">{{ $std['bahan'] }}</td>
                         <td class="unit-hint">{{ $std['viscosity'] }}</td>
-                        <td class="text-center">{{ $std['sand'] }}</td>
+                        <td class="text-center">{{ array_key_exists('sand_value', $layer) && $layer['sand_value'] !== null ? $layer['sand_value'] : $std['sand'] }}</td>
                         <td class="unit-hint">{{ $std['humidity'] }}</td>
                         <td class="unit-hint">{{ $std['temp'] }}</td>
                         <td></td>
@@ -416,7 +416,7 @@
                     <div>( ________________________ )</div>
                 </td>
                 <td>
-                    <div class="bold">Leader Lapisan</div>
+                    <div class="bold">Kabag Fitting</div>
                     <div class="sig-space"></div>
                     <div>( ________________________ )</div>
                 </td>

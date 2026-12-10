@@ -139,6 +139,7 @@ class LostWaxLayerControlReportPhase3RbacScopeTest extends TestCase
             ->post(route('lost-wax.layer-control-reports.preview'), [
                 'rack_id' => $this->rack5->id,
                 'entry_date' => '2026-12-08',
+                'sand_formula_option' => 'ZIRCON',
                 'tree_ids' => [1],
             ])
             ->assertStatus(403);
@@ -284,6 +285,7 @@ class LostWaxLayerControlReportPhase3RbacScopeTest extends TestCase
             ->post(route('lost-wax.layer-control-reports.preview'), [
                 'rack_id' => $this->rack5->id,
                 'entry_date' => '2026-12-08',
+                'sand_formula_option' => 'ZIRCON',
                 'tree_ids' => [$t1->id],
             ]);
         $singleResp->assertOk();
@@ -298,6 +300,7 @@ class LostWaxLayerControlReportPhase3RbacScopeTest extends TestCase
             ->post(route('lost-wax.layer-control-reports.preview'), [
                 'rack_id' => $this->rack5->id,
                 'entry_date' => '2026-12-08',
+                'sand_formula_option' => 'ZIRCON',
                 'tree_ids' => [$t1->id, $t2->id],
             ]);
         $allResp->assertOk()

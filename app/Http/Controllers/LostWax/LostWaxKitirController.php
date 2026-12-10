@@ -85,7 +85,8 @@ class LostWaxKitirController extends Controller
 
         try {
             $kitir = $this->kitirService->issueOrGetKitir($castingResult, $productionCode, auth()->user());
-            $this->kitirService->recordPrint($kitir, auth()->user());
+            $kitir = $this->kitirService->recordPrint($kitir, auth()->user());
+            $castingResult->load('activeTrees');
 
             $renderedItem = $this->prepareKitirRenderData($kitir, $castingResult);
             $kitirItems = [$renderedItem];
@@ -108,10 +109,12 @@ class LostWaxKitirController extends Controller
         try {
             $allKitirs = $this->kitirService->issueAllKitirs($castingResult, auth()->user());
 
+            $castingResult->load(['trees', 'activeTrees']);
+
             $kitirItems = [];
             foreach ($allKitirs as $kitir) {
-                $this->kitirService->recordPrint($kitir, auth()->user());
-                $kitirItems[] = $this->prepareKitirRenderData($kitir, $castingResult);
+                $printedKitir = $this->kitirService->recordPrint($kitir, auth()->user());
+                $kitirItems[] = $this->prepareKitirRenderData($printedKitir, $castingResult);
             }
 
             $isBatch = true;

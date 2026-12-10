@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use LogicException;
 
 class LostWaxLayerControlReport extends Model
@@ -17,6 +18,7 @@ class LostWaxLayerControlReport extends Model
         'rack_label_snapshot',
         'entry_date',
         'status',
+        'sand_formula_option',
         'total_tanjek',
         'total_pcs',
         'fitting_tanjek',
@@ -75,5 +77,15 @@ class LostWaxLayerControlReport extends Model
     public function layers(): HasMany
     {
         return $this->hasMany(LostWaxLayerControlReportLayer::class, 'report_id')->orderBy('layer_number');
+    }
+
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(LostWaxLayerControlReportRevision::class, 'report_id')->orderBy('revision_number');
+    }
+
+    public function latestRevision(): HasOne
+    {
+        return $this->hasOne(LostWaxLayerControlReportRevision::class, 'report_id')->ofMany('revision_number', 'max');
     }
 }

@@ -66,7 +66,7 @@ class LostWaxBasketLabelTsplRenderer
      */
     public function render(LostWaxCastingResult $castingResult, string $fontMode = self::FONT_MODE_FONT1): string
     {
-        $trees = $castingResult->trees;
+        $trees = $castingResult->activeTrees;
         $chunks = $this->chunkItems($trees, $fontMode);
         $totalPages = max(1, count($chunks));
 

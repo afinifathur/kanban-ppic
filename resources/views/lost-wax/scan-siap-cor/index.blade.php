@@ -400,6 +400,7 @@
 
     {{-- ZXing Browser Barcode Decoder Library --}}
     <script src="{{ asset('js/zxing-browser.min.js') }}"></script>
+    <script src="{{ asset('js/lost-wax-scanner-helper.js') }}"></script>
 
     <script>
         const scanInput = document.getElementById('scanInput');
@@ -606,27 +607,22 @@
                     // Ignore if continuous focus constraint is unsupported
                 }
 
-                // Dual-format continuous engine initialization
-                if ('BarcodeDetector' in window) {
+                // Dual-format continuous engine initialization (require both qr_code & code_128 for native)
+                const engineChoice = await window.LostWaxScannerHelper.resolveScannerEngine(window.BarcodeDetector);
+                if (engineChoice.engine === 'native') {
                     activeScannerEngine = 'native';
                     updateDiagnostics('NATIVE HW', 'QR / C128 / DUAL', 'Memindai...', 0);
-
-                    let formatsToUse = SUPPORTED_FORMATS_NATIVE;
-                    if (typeof BarcodeDetector.getSupportedFormats === 'function') {
-                        try {
-                            const supported = await BarcodeDetector.getSupportedFormats();
-                            const filtered = SUPPORTED_FORMATS_NATIVE.filter(f => supported.includes(f));
-                            if (filtered.length > 0) {
-                                formatsToUse = filtered;
-                            }
-                        } catch (e) {}
-                    }
-
-                    barcodeDetector = new BarcodeDetector({ formats: formatsToUse });
+                    barcodeDetector = new BarcodeDetector({ formats: engineChoice.formats });
                     detectBarcodeLoop(barcodeDetector);
                 } else {
                     activeScannerEngine = 'zxing';
-                    updateDiagnostics('ZXING JS', 'QR / C128 / DUAL', 'Memindai...', 0);
+                    const reasonLabel = engineChoice.reason === 'NATIVE_QR_UNSUPPORTED'
+                        ? 'ZXING (Native tanpa QR)'
+                        : 'ZXING JS';
+                    updateDiagnostics(reasonLabel, 'QR / C128 / DUAL', 'Memindai...', 0);
+                    if (engineChoice.reason === 'NATIVE_QR_UNSUPPORTED') {
+                        console.info('Native BarcodeDetector does not support qr_code; using ZXing fallback.');
+                    }
                     await startZxingScanner();
                 }
 
@@ -659,12 +655,15 @@
             }
         }
 
+        let nativeFrameErrorCount = 0;
+
         async function detectBarcodeLoop(detector) {
             if (!isScanning || !isCameraActive || isDecodingLocked || modalIsOpen || isSubmitting) return;
 
             try {
                 if (cameraVideo.readyState === cameraVideo.HAVE_ENOUGH_DATA) {
                     const barcodes = await detector.detect(cameraVideo);
+                    nativeFrameErrorCount = 0;
                     if (barcodes && barcodes.length > 0) {
                         // Prioritize QR_CODE if both are in the frame, otherwise take first detected (e.g. Code 128)
                         const match = barcodes.find(b => b.format === 'qr_code') || barcodes[0];
@@ -675,10 +674,18 @@
                             handleDetectedBarcode(detectedValue, formatName, elapsed);
                             return;
                         }
+                        console.warn('Barcode/QR detected with empty payload.');
+                        updateDiagnostics('NATIVE HW', 'EMPTY', 'Payload kosong', 0);
                     }
                 }
             } catch (e) {
-                // Silently ignore frame drop / detection glitch (matching Sand Casting baseline)
+                nativeFrameErrorCount++;
+                if (nativeFrameErrorCount === 1 || nativeFrameErrorCount % 30 === 0) {
+                    console.warn('Native BarcodeDetector frame error:', e);
+                }
+                if (nativeFrameErrorCount >= 30) {
+                    updateDiagnostics('NATIVE ERR', 'FRAME', 'Gagal memproses frame', 0);
+                }
             }
 
             if (isScanning && isCameraActive && !isDecodingLocked) {
@@ -687,40 +694,36 @@
         }
 
         async function startZxingScanner() {
-            if (typeof ZXingBrowser === 'undefined') {
-                console.warn('ZXingBrowser is not loaded in window.');
-                return;
+            if (typeof ZXingBrowser === 'undefined' || !window.LostWaxScannerHelper) {
+                console.error('ZXingBrowser or LostWaxScannerHelper is not loaded.');
+                throw new Error('Library scanner ZXing gagal dimuat.');
             }
 
-            const hints = new Map();
-            const zxingFormats = [
-                ZXingBrowser.BarcodeFormat.QR_CODE,
-                ZXingBrowser.BarcodeFormat.CODE_128,
-                ZXingBrowser.BarcodeFormat.DATA_MATRIX,
-                ZXingBrowser.BarcodeFormat.CODE_39,
-                ZXingBrowser.BarcodeFormat.EAN_13,
-                ZXingBrowser.BarcodeFormat.EAN_8,
-                ZXingBrowser.BarcodeFormat.UPC_A,
-                ZXingBrowser.BarcodeFormat.ITF
-            ];
-            hints.set(ZXingBrowser.DecodeHintType.POSSIBLE_FORMATS, zxingFormats);
-            hints.set(ZXingBrowser.DecodeHintType.TRY_HARDER, true);
+            try {
+                codeReader = window.LostWaxScannerHelper.createZxingReader(window.ZXingBrowser, {
+                    delayBetweenScanAttempts: 80,
+                    delayBetweenScanSuccess: 500
+                });
 
-            codeReader = new ZXingBrowser.BrowserMultiFormatReader(hints, {
-                delayBetweenScanAttempts: 80,
-                delayBetweenScanSuccess: 500
-            });
-
-            cameraControls = await codeReader.decodeFromVideoElement(cameraVideo, (result, error) => {
-                if (result && isCameraActive && !isDecodingLocked && !modalIsOpen && !isSubmitting) {
-                    const detectedValue = result.getText().trim();
-                    if (detectedValue) {
-                        const elapsed = Math.round(performance.now() - (scanSessionStartTime || performance.now()));
-                        const formatName = result.getBarcodeFormat() ? result.getBarcodeFormat().toString() : 'BARCODE';
-                        handleDetectedBarcode(detectedValue, formatName, elapsed);
+                cameraControls = await codeReader.decodeFromVideoElement(cameraVideo, (result, error) => {
+                    if (result && isCameraActive && !isDecodingLocked && !modalIsOpen && !isSubmitting) {
+                        const detectedValue = (result.getText() || '').trim();
+                        if (detectedValue) {
+                            const elapsed = Math.round(performance.now() - (scanSessionStartTime || performance.now()));
+                            const formatName = result.getBarcodeFormat() ? result.getBarcodeFormat().toString() : 'BARCODE';
+                            handleDetectedBarcode(detectedValue, formatName, elapsed);
+                        } else {
+                            console.warn('ZXing decoded empty QR/barcode payload.');
+                            updateDiagnostics('ZXING JS', 'EMPTY', 'Payload kosong', 0);
+                        }
+                    } else if (error && error.name !== 'NotFoundException' && error.constructor?.kind !== 'NotFoundException') {
+                        console.warn('ZXing decode frame warning:', error);
                     }
-                }
-            });
+                });
+            } catch (err) {
+                console.error('ZXing initialization failed:', err);
+                throw new Error('Gagal menginisialisasi decoder ZXing: ' + (err?.message || err));
+            }
         }
 
         function handleDetectedBarcode(barcodeText, formatName, elapsedMs) {

@@ -46,6 +46,7 @@ class ScanVoidService
             $hasNonCancelledCasting = $tree->current_stage === 'cor'
                 || LostWaxCastingResultTree::where('active_tree_id', $tree->id)->exists()
                 || LostWaxCastingResultTree::where('lost_wax_tree_id', $tree->id)
+                    ->where('status', LostWaxCastingResultTree::STATUS_ACTIVE)
                     ->whereHas('castingResult', fn ($q) => $q->where('status', '!=', 'CANCELLED'))
                     ->exists();
 

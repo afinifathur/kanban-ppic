@@ -132,6 +132,44 @@ class LostWaxCastingResultController extends Controller
     }
 
     /**
+     * Show mobile barcode-scan form to record a new Lost Wax casting result.
+     */
+    public function mobileCreate()
+    {
+        return view('lost-wax.casting-results.mobile-create', [
+            'defaultDate' => Carbon::today()->format('Y-m-d'),
+        ]);
+    }
+
+    /**
+     * Read-only barcode lookup endpoint for scan-to-cart Casting Result input.
+     */
+    public function lookupTree(Request $request)
+    {
+        $barcode = (string) $request->query('barcode', '');
+        $result = $this->castingResultService->lookupEligibleTreeByBarcode($barcode, auth()->user());
+
+        if (! $result['eligible']) {
+            $status = match ($result['reason_code']) {
+                'NOT_FOUND' => 404,
+                'OUT_OF_SCOPE' => 403,
+                default => 422,
+            };
+
+            return response()->json([
+                'success' => false,
+                'reason_code' => $result['reason_code'],
+                'message' => $result['message'],
+            ], $status);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $result['data'],
+        ]);
+    }
+
+    /**
      * Store newly created casting result transaction.
      */
     public function store(Request $request)
@@ -143,6 +181,8 @@ class LostWaxCastingResultController extends Controller
             'shift' => 'nullable|string|max:20',
             'operator_name' => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:1000',
+            'idempotency_key' => 'nullable|string|max:64',
+            'allow_duplicate_heat' => 'nullable|boolean',
             'tree_ids' => 'required|array|min:1',
             'tree_ids.*' => 'required|integer',
         ], [
@@ -154,16 +194,46 @@ class LostWaxCastingResultController extends Controller
 
         try {
             $castingResult = $this->castingResultService->storeCastingResult($validated, auth()->user());
+            $successMessage = "Transaksi Hasil Cor untuk Heat Number [{$castingResult->heat_number}] berhasil disimpan ({$castingResult->total_trees} pohon, {$castingResult->total_pcs} PCS).";
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => $successMessage,
+                    'data' => [
+                        'id' => $castingResult->id,
+                        'heat_number' => $castingResult->heat_number,
+                        'cast_date' => $castingResult->cast_date?->format('Y-m-d'),
+                        'total_trees' => $castingResult->total_trees,
+                        'total_pcs' => $castingResult->total_pcs,
+                        'redirect_url' => route('lost-wax.casting-results.show', $castingResult),
+                    ],
+                ]);
+            }
 
             return redirect()
                 ->route('lost-wax.casting-results.show', $castingResult)
-                ->with('success', "Transaksi Hasil Cor untuk Heat Number [{$castingResult->heat_number}] berhasil disimpan ({$castingResult->total_trees} pohon, {$castingResult->total_pcs} PCS).");
+                ->with('success', $successMessage);
         } catch (InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                ], 422);
+            }
+
             return redirect()
                 ->back()
                 ->withInput()
                 ->withErrors(['general' => $e->getMessage()]);
         } catch (\Throwable $e) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Terjadi kesalahan sistem saat menyimpan hasil cor: '.$e->getMessage(),
+                ], 500);
+            }
+
             return redirect()
                 ->back()
                 ->withInput()
@@ -209,18 +279,99 @@ class LostWaxCastingResultController extends Controller
     }
 
     /**
+     * Display read-only Correction Workspace for reviewing eligibility and legacy split status.
+     */
+    public function correctionWorkspace(LostWaxCastingResult $castingResult)
+    {
+        $workspace = $this->castingResultService->getCorrectionWorkspaceData($castingResult);
+
+        return view('lost-wax.casting-results.correction-workspace', $workspace);
+    }
+
+    /**
+     * Append one or more eligible trees to an existing primary COMPLETED Casting Result.
+     */
+    public function appendTrees(Request $request, LostWaxCastingResult $castingResult)
+    {
+        $validated = $request->validate([
+            'tree_ids' => 'required|array|min:1',
+            'tree_ids.*' => 'required|integer',
+            'reason' => 'required|string|min:3|max:1000',
+            'idempotency_key' => 'nullable|string|max:64',
+        ], [
+            'tree_ids.required' => 'Minimal satu Traveler Card harus dipilih untuk ditambahkan.',
+            'tree_ids.min' => 'Minimal satu Traveler Card harus dipilih untuk ditambahkan.',
+            'reason.required' => 'Alasan koreksi (append) wajib diisi.',
+            'reason.min' => 'Alasan koreksi minimal 3 karakter.',
+        ]);
+
+        try {
+            $updated = $this->castingResultService->appendTreesToHeat(
+                $castingResult,
+                $validated['tree_ids'],
+                auth()->user(),
+                $validated['reason'],
+                $validated['idempotency_key'] ?? null
+            );
+
+            $count = count($validated['tree_ids']);
+            $message = "Berhasil menambahkan {$count} pohon ke Heat [{$updated->heat_number}] (Total aktif: {$updated->total_trees} pohon, {$updated->total_pcs} PCS).";
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => $message,
+                    'data' => [
+                        'id' => $updated->id,
+                        'heat_number' => $updated->heat_number,
+                        'total_trees' => $updated->total_trees,
+                        'total_pcs' => $updated->total_pcs,
+                    ],
+                ]);
+            }
+
+            return redirect()
+                ->route('lost-wax.casting-results.correction-workspace', $updated)
+                ->with('success', $message);
+        } catch (\Illuminate\Auth\Access\AuthorizationException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+            }
+            abort(403, $e->getMessage());
+        } catch (InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+
+            return redirect()
+                ->back()
+                ->withInput()
+                ->withErrors(['general' => $e->getMessage()]);
+        } catch (\Throwable $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => 'Terjadi kesalahan sistem: '.$e->getMessage()], 500);
+            }
+
+            return redirect()
+                ->back()
+                ->withInput()
+                ->withErrors(['general' => 'Terjadi kesalahan sistem saat append pohon: '.$e->getMessage()]);
+        }
+    }
+
+    /**
      * Display printable/preview 90x50 mm thermal basket label document.
      */
     public function printThermal(Request $request, LostWaxCastingResult $castingResult)
     {
-        $castingResult->load(['trees.tree', 'recorder', 'voider']);
+        $castingResult->load(['activeTrees.tree', 'recorder', 'voider']);
 
         $fontMode = $request->query('font') === '2'
             ? \App\Services\Barcode\Renderers\LostWaxBasketLabelTsplRenderer::FONT_MODE_FONT2
             : \App\Services\Barcode\Renderers\LostWaxBasketLabelTsplRenderer::FONT_MODE_FONT1;
 
         $renderer = new \App\Services\Barcode\Renderers\LostWaxBasketLabelTsplRenderer;
-        $chunks = $renderer->chunkItems($castingResult->trees, $fontMode);
+        $chunks = $renderer->chunkItems($castingResult->activeTrees, $fontMode);
         $totalPages = max(1, count($chunks));
 
         return view('lost-wax.casting-results.print-thermal', [
@@ -243,9 +394,9 @@ class LostWaxCastingResultController extends Controller
             ], 422);
         }
 
-        $castingResult->load(['trees.tree']);
+        $castingResult->load(['activeTrees.tree']);
 
-        if ($castingResult->trees->isEmpty()) {
+        if ($castingResult->activeTrees->isEmpty()) {
             return response()->json([
                 'success' => false,
                 'message' => 'Transaksi tidak memiliki detail pohon/Traveler Card untuk dicetak.',
@@ -283,8 +434,8 @@ class LostWaxCastingResultController extends Controller
             );
         });
 
-        $treeCount = $castingResult->trees->count();
-        $chunks = $renderer->chunkItems($castingResult->trees);
+        $treeCount = $castingResult->activeTrees->count();
+        $chunks = $renderer->chunkItems($castingResult->activeTrees);
         $labelCount = max(1, count($chunks));
 
         return response()->json([

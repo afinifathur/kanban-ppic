@@ -114,6 +114,7 @@ class ExecutiveDashboardService
     protected function buildLostWaxCard(string $todayStr, string $scope): array
     {
         $query = LostWaxCastingResultTree::query()
+            ->where('status', LostWaxCastingResultTree::STATUS_ACTIVE)
             ->with([
                 'tree.printOrderLine.productionPlan',
                 'tree.allocations.printOrderLine.productionPlan',

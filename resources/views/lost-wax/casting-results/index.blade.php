@@ -25,6 +25,10 @@
            class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white transition shadow-xs">
             <i class="fas fa-clipboard-check mr-1.5 text-amber-400"></i> Antrean Siap Cor
         </a>
+        <a href="{{ route('lost-wax.casting-results.mobile') }}"
+           class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs">
+            <i class="fas fa-mobile-alt mr-1 text-[11px]"></i> Mode Scan Mobile
+        </a>
         <a href="{{ route('lost-wax.casting-results.create') }}"
            class="inline-flex items-center px-3 py-1 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white transition shadow-xs">
             <i class="fas fa-plus mr-1 text-[10px]"></i> Input Hasil Cor Baru
@@ -211,6 +215,31 @@
                                 <span class="font-mono font-bold text-amber-600 text-xs tracking-wide">
                                     {{ $res->heat_number }}
                                 </span>
+                                @php
+                                    $legacyMap = $res->legacyMapping;
+                                    $isPendingLegacy = $legacyMap && $legacyMap->resolution_status === \App\Models\LostWaxCastingResultLegacyMapping::STATUS_PENDING_REVIEW;
+                                    $isLegacySec = $legacyMap && ! $isPendingLegacy;
+                                    $isLegacyPri = $res->legacySecondaryMappings->isNotEmpty();
+                                @endphp
+                                @if($isPendingLegacy)
+                                    <div class="mt-0.5">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                                            PENDING_REVIEW
+                                        </span>
+                                    </div>
+                                @elseif($isLegacyPri)
+                                    <div class="mt-0.5">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                            Legacy Primary
+                                        </span>
+                                    </div>
+                                @elseif($isLegacySec)
+                                    <div class="mt-0.5">
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                            Legacy Secondary
+                                        </span>
+                                    </div>
+                                @endif
                             </td>
 
                             <!-- STATUS KITIR (Terbit / Cetak Ratio against unique products) -->
@@ -276,6 +305,13 @@
                                        title="Cetak Bukti Hasil Cor">
                                         <i class="fas fa-print text-xs"></i>
                                     </a>
+                                    @can(\App\Services\LostWax\LostWaxCastingResultService::PERMISSION_CORRECT_CASTING_RESULT)
+                                    <a href="{{ route('lost-wax.casting-results.correction-workspace', $res) }}"
+                                       class="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200 transition"
+                                       title="Correction Workspace">
+                                        <i class="fas fa-sliders-h text-xs"></i>
+                                    </a>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>

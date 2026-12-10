@@ -478,7 +478,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($res->trees as $treeIdx => $treeDetail)
+                    @foreach($res->activeTrees as $treeIdx => $treeDetail)
                     <tr>
                         <td class="text-center">{{ $treeIdx + 1 }}</td>
                         <td class="font-mono text-center font-bold">{{ $treeDetail->barcode }}</td>

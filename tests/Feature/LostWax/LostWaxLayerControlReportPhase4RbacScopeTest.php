@@ -146,6 +146,7 @@ class LostWaxLayerControlReportPhase4RbacScopeTest extends TestCase
             ->post(route('lost-wax.layer-control-reports.confirm'), [
                 'rack_id' => $this->rack5->id,
                 'entry_date' => '2026-12-08',
+                'sand_formula_option' => 'ZIRCON',
                 'tree_ids' => [$t1->id],
             ])
             ->assertStatus(403);
@@ -155,6 +156,7 @@ class LostWaxLayerControlReportPhase4RbacScopeTest extends TestCase
             ->post(route('lost-wax.layer-control-reports.confirm'), [
                 'rack_id' => $this->rack5->id,
                 'entry_date' => '2026-12-08',
+                'sand_formula_option' => 'ZIRCON',
                 'tree_ids' => [$t1->id],
             ])
             ->assertRedirect();
@@ -217,6 +219,7 @@ class LostWaxLayerControlReportPhase4RbacScopeTest extends TestCase
             ->post(route('lost-wax.layer-control-reports.confirm'), [
                 'rack_id' => $this->rack5->id,
                 'entry_date' => '2026-12-08',
+                'sand_formula_option' => 'ZIRCON',
                 'tree_ids' => [$t1->id, $t2->id],
                 'idempotency_key' => 'p4-idem-1',
             ]);
@@ -234,6 +237,7 @@ class LostWaxLayerControlReportPhase4RbacScopeTest extends TestCase
             ->post(route('lost-wax.layer-control-reports.confirm'), [
                 'rack_id' => $this->rack5->id,
                 'entry_date' => '2026-12-08',
+                'sand_formula_option' => 'ZIRCON',
                 'tree_ids' => [$t1->id, $t2->id],
                 'idempotency_key' => 'p4-idem-1',
             ]);
@@ -261,7 +265,7 @@ class LostWaxLayerControlReportPhase4RbacScopeTest extends TestCase
             ->assertSee('LCR-20261208-0001')
             ->assertSee('Operator Joko')
             ->assertSee('Admin PPIC')
-            ->assertSee('Leader Lapisan')
+            ->assertSee('Kabag Fitting')
             ->assertSee('SPV')
             ->assertSee('150');
 
@@ -327,6 +331,7 @@ class LostWaxLayerControlReportPhase4RbacScopeTest extends TestCase
             ->post(route('lost-wax.layer-control-reports.confirm'), [
                 'rack_id' => $this->rack5->id,
                 'entry_date' => '2026-12-08',
+                'sand_formula_option' => 'ZIRCON',
                 'tree_ids' => [$valid->id, $wrongRack->id],
             ])
             ->assertRedirect()

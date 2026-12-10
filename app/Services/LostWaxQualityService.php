@@ -247,6 +247,7 @@ class LostWaxQualityService
         }
 
         $hasNonCancelledCasting = LostWaxCastingResultTree::where('lost_wax_tree_id', $treeModel->id)
+            ->where('status', LostWaxCastingResultTree::STATUS_ACTIVE)
             ->whereHas('castingResult', function ($q) {
                 $q->where('status', '!=', 'CANCELLED');
             })

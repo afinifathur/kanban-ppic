@@ -11,6 +11,7 @@ class LostWaxCastingResult extends Model
 
     protected $fillable = [
         'heat_number',
+        'active_heat_number',
         'cast_date',
         'furnace',
         'shift',
@@ -19,6 +20,7 @@ class LostWaxCastingResult extends Model
         'total_pcs',
         'notes',
         'status',
+        'idempotency_key',
         'recorded_by',
         'voided_by',
         'voided_at',
@@ -33,9 +35,27 @@ class LostWaxCastingResult extends Model
     ];
 
     /**
-     * Detail rows (Traveler Cards associated with this casting result).
+     * Detail rows (active Traveler Cards associated with this casting result).
      */
     public function trees()
+    {
+        return $this->hasMany(\App\Models\LostWaxCastingResultTree::class, 'lost_wax_casting_result_id')
+            ->where('status', \App\Models\LostWaxCastingResultTree::STATUS_ACTIVE);
+    }
+
+    /**
+     * Operational active detail rows only (excludes REMOVED rows).
+     */
+    public function activeTrees()
+    {
+        return $this->hasMany(\App\Models\LostWaxCastingResultTree::class, 'lost_wax_casting_result_id')
+            ->where('status', \App\Models\LostWaxCastingResultTree::STATUS_ACTIVE);
+    }
+
+    /**
+     * Complete historical detail rows (includes ACTIVE and REMOVED rows).
+     */
+    public function allTreesHistory()
     {
         return $this->hasMany(\App\Models\LostWaxCastingResultTree::class, 'lost_wax_casting_result_id');
     }
@@ -62,6 +82,22 @@ class LostWaxCastingResult extends Model
     public function voider()
     {
         return $this->belongsTo(\App\Models\User::class, 'voided_by');
+    }
+
+    /**
+     * Legacy split mapping when this header is a historical secondary/unresolved record.
+     */
+    public function legacyMapping()
+    {
+        return $this->hasOne(\App\Models\LostWaxCastingResultLegacyMapping::class, 'secondary_casting_result_id');
+    }
+
+    /**
+     * Legacy secondary headers linked to this primary header.
+     */
+    public function legacySecondaryMappings()
+    {
+        return $this->hasMany(\App\Models\LostWaxCastingResultLegacyMapping::class, 'primary_casting_result_id');
     }
 
     /**
@@ -98,7 +134,9 @@ class LostWaxCastingResult extends Model
      */
     public function getKitirStatusAttribute(): array
     {
-        $trees = $this->relationLoaded('trees') ? $this->trees : $this->trees()->get();
+        $trees = $this->relationLoaded('activeTrees')
+            ? $this->activeTrees
+            : ($this->relationLoaded('trees') ? $this->trees : $this->activeTrees()->get());
         $kitirs = $this->relationLoaded('kitirs') ? $this->kitirs : $this->kitirs()->get();
 
         $productCodes = $trees

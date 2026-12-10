@@ -150,13 +150,50 @@
                     </div>
 
                     @if(count($candidatesData['candidates']) > 0)
+                        @php($activeSandSelection = old('sand_formula_option', $selectedSandOption))
+                        <div class="px-5 py-4 border-t border-slate-200 bg-white space-y-3">
+                            <div>
+                                <div class="text-xs font-bold text-slate-800 uppercase tracking-wider mb-1">
+                                    Pilih Formula SAND <span class="text-rose-600">*</span>
+                                </div>
+                                <p class="text-[11px] text-slate-500">
+                                    Wajib pilih salah satu formula SAND sebelum tombol Preview A4 Report diaktifkan.
+                                </p>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                @foreach(($sandOptions ?? []) as $optCode => $optData)
+                                    <label class="flex items-start gap-2.5 p-3 rounded-lg border border-slate-300 cursor-pointer hover:border-amber-500 transition-colors has-[:checked]:border-amber-600 has-[:checked]:bg-amber-50/50">
+                                        <input type="radio"
+                                               name="sand_formula_option"
+                                               value="{{ $optCode }}"
+                                               class="sand-option-radio mt-0.5 text-amber-600 focus:ring-amber-500"
+                                               {{ $activeSandSelection === $optCode ? 'checked' : '' }}>
+                                        <div class="text-xs">
+                                            <div class="font-bold text-slate-900">{{ $optData['label'] }}</div>
+                                            <div class="text-[11px] text-slate-500">
+                                                {{ $optCode === 'MANUAL' ? 'Sel SAND dikosongkan untuk tulis tangan' : '7 baris SAND terisi otomatis' }}
+                                            </div>
+                                        </div>
+                                    </label>
+                                @endforeach
+                            </div>
+
+                            <div id="sandFormulaPreviewBox" class="hidden rounded-lg border border-slate-200 bg-slate-50 p-3">
+                                <div class="text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-2">
+                                    Preview Formula SAND (Layer 1 – 7): <span id="sandPreviewLabel" class="text-amber-700 font-mono"></span>
+                                </div>
+                                <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[11px]" id="sandPreviewGrid"></div>
+                            </div>
+                        </div>
+
                         <div class="px-5 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-4">
                             <div class="text-xs text-slate-600 flex items-center gap-4">
                                 <span>Terpilih: <strong id="selectedCount" class="text-slate-900">0</strong> tree</span>
                                 <span>Total Original PCS: <strong id="selectedPcs" class="text-slate-900">0</strong> PCS</span>
                             </div>
-                            <button type="submit" id="btnPreviewReport"
-                                class="px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold uppercase tracking-wider transition-colors inline-flex items-center gap-2">
+                            <button type="submit" id="btnPreviewReport" disabled
+                                class="px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold uppercase tracking-wider transition-colors inline-flex items-center gap-2">
                                 <i class="fas fa-eye"></i> Preview A4 Report
                             </button>
                         </div>
@@ -193,12 +230,13 @@
                             @csrf
                             <input type="hidden" name="rack_id" value="{{ $previewData['rack']->id }}">
                             <input type="hidden" name="entry_date" value="{{ $previewData['entry_date'] }}">
+                            <input type="hidden" name="sand_formula_option" value="{{ $previewData['sand_formula_option'] }}">
                             <input type="hidden" name="idempotency_key" id="confirmIdempotencyKey" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                             @foreach($previewData['selected_tree_ids'] as $tid)
                                 <input type="hidden" name="tree_ids[]" value="{{ $tid }}">
                             @endforeach
                             <button type="button" id="btnConfirmSnapshot"
-                                data-summary="<div class='text-left text-xs space-y-1'><div><strong>Tanggal Masuk Rak:</strong> {{ e($previewData['entry_date']) }}</div><div><strong>No. Rak:</strong> {{ e($previewData['rack_label']) }}</div><div><strong>Total Tanjek:</strong> {{ number_format($previewData['totals']['total_tanjek']) }}</div><div><strong>Total Isi / PCS:</strong> {{ number_format($previewData['totals']['total_pcs']) }} PCS</div><div><strong>Fitting PCS:</strong> {{ number_format($previewData['totals']['fitting_pcs']) }} PCS &bull; <strong>Flange PCS:</strong> {{ number_format($previewData['totals']['flange_pcs']) }} PCS</div></div>"
+                                data-summary="<div class='text-left text-xs space-y-1'><div><strong>Tanggal Masuk Rak:</strong> {{ e($previewData['entry_date']) }}</div><div><strong>No. Rak:</strong> {{ e($previewData['rack_label']) }}</div><div><strong>Formula SAND:</strong> {{ e($previewData['sand_formula_option']) }}</div><div><strong>Total Tanjek:</strong> {{ number_format($previewData['totals']['total_tanjek']) }}</div><div><strong>Total Isi / PCS:</strong> {{ number_format($previewData['totals']['total_pcs']) }} PCS</div><div><strong>Fitting PCS:</strong> {{ number_format($previewData['totals']['fitting_pcs']) }} PCS &bull; <strong>Flange PCS:</strong> {{ number_format($previewData['totals']['flange_pcs']) }} PCS</div></div>"
                                 class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider transition-colors inline-flex items-center gap-2 shadow-sm">
                                 <i class="fas fa-check-circle"></i> Konfirmasi &amp; Simpan Snapshot
                             </button>
@@ -216,6 +254,7 @@
                         <div class="text-right text-xs">
                             <div>Tanggal Masuk Rak: <span class="font-bold">{{ $previewData['entry_date'] }}</span></div>
                             <div>No. Rak: <span class="font-bold">{{ $previewData['rack_label'] }}</span></div>
+                            <div>Formula SAND: <span class="font-bold">{{ $previewData['sand_formula_option'] ?? '-' }}</span></div>
                         </div>
                     </div>
 
@@ -322,7 +361,7 @@
                                         <td class="border border-slate-400 px-2 py-2 text-center font-mono">{{ $layer['scan_date'] ?? '' }}</td>
                                         <td class="border border-slate-400 px-2 py-2"></td>
                                         <td class="border border-slate-400 px-2 py-2"></td>
-                                        <td class="border border-slate-400 px-2 py-2"></td>
+                                        <td class="border border-slate-400 px-2 py-2 text-center font-semibold">{{ $layer['sand_value'] ?? '' }}</td>
                                         <td class="border border-slate-400 px-2 py-2"></td>
                                         <td class="border border-slate-400 px-2 py-2"></td>
                                         <td class="border border-slate-400 px-2 py-2"></td>
@@ -386,10 +425,41 @@
 
     <script>
         (function () {
+            const sandOptionsData = @json($sandOptions ?? []);
+            const sandRadios = Array.from(document.querySelectorAll('.sand-option-radio'));
+            const sandPreviewBox = document.getElementById('sandFormulaPreviewBox');
+            const sandPreviewLabel = document.getElementById('sandPreviewLabel');
+            const sandPreviewGrid = document.getElementById('sandPreviewGrid');
+            const btnPreviewReport = document.getElementById('btnPreviewReport');
+
             const checkboxes = Array.from(document.querySelectorAll('.cand-checkbox'));
             const headerChk = document.getElementById('chkAllHeader');
             const selectedCountEl = document.getElementById('selectedCount');
             const selectedPcsEl = document.getElementById('selectedPcs');
+
+            function getSelectedSandOption() {
+                const checked = sandRadios.find(r => r.checked);
+                return checked ? checked.value : '';
+            }
+
+            function renderSandPreview() {
+                const opt = getSelectedSandOption();
+                if (!opt || !sandOptionsData[opt]) {
+                    if (sandPreviewBox) sandPreviewBox.classList.add('hidden');
+                    return;
+                }
+                if (sandPreviewBox) sandPreviewBox.classList.remove('hidden');
+                if (sandPreviewLabel) sandPreviewLabel.textContent = sandOptionsData[opt].label || opt;
+                if (sandPreviewGrid) {
+                    const layers = sandOptionsData[opt].layers || {};
+                    let html = '';
+                    for (let l = 1; l <= 7; l++) {
+                        const val = (layers[l] ?? '') !== '' ? layers[l] : '(Kosong)';
+                        html += `<div class="bg-white border border-slate-200 rounded px-2 py-1.5"><div class="text-[10px] text-slate-400 font-bold">L${l}</div><div class="font-semibold text-slate-800">${val}</div></div>`;
+                    }
+                    sandPreviewGrid.innerHTML = html;
+                }
+            }
 
             function updateTotals() {
                 let count = 0;
@@ -405,8 +475,18 @@
                 if (headerChk && checkboxes.length > 0) {
                     headerChk.checked = count === checkboxes.length;
                 }
+                if (btnPreviewReport) {
+                    const hasSand = getSelectedSandOption() !== '';
+                    btnPreviewReport.disabled = !(count > 0 && hasSand);
+                }
             }
 
+            sandRadios.forEach(r => r.addEventListener('change', () => {
+                renderSandPreview();
+                updateTotals();
+            }));
+
+            renderSandPreview();
             checkboxes.forEach(cb => cb.addEventListener('change', updateTotals));
             headerChk?.addEventListener('change', () => {
                 checkboxes.forEach(cb => { cb.checked = headerChk.checked; });

@@ -46,11 +46,11 @@ class LostWaxKitirResolverService
         }
 
         // Ensure trees relation is loaded
-        if (! $castingResult->relationLoaded('trees')) {
-            $castingResult->load('trees');
+        if (! $castingResult->relationLoaded('activeTrees')) {
+            $castingResult->load('activeTrees');
         }
 
-        $trees = $castingResult->trees;
+        $trees = $castingResult->activeTrees;
         if ($trees->isEmpty()) {
             throw new InvalidArgumentException("Transaksi Hasil Cor Heat [{$castingResult->heat_number}] tidak memiliki data pohon / Traveler Card.");
         }
@@ -206,16 +206,32 @@ class LostWaxKitirResolverService
     }
 
     /**
-     * Record a print / reprint event on a Kitir.
+     * Record a print / reprint event on a Kitir inside a canonical lock transaction
+     * (LostWaxCastingResult -> LostWaxKitir) so concurrent Append/synchronizeKitir()
+     * cannot interleave with stale needs_reprint state.
      */
     public function recordPrint(LostWaxKitir $kitir, User $user): LostWaxKitir
     {
-        $kitir->increment('print_count', 1, [
-            'printed_at' => Carbon::now(),
-            'last_printed_by' => $user->id,
-        ]);
+        return DB::transaction(function () use ($kitir, $user) {
+            if ($kitir->lost_wax_casting_result_id) {
+                LostWaxCastingResult::where('id', $kitir->lost_wax_casting_result_id)
+                    ->lockForUpdate()
+                    ->first();
+            }
 
-        return $kitir->fresh();
+            $lockedKitir = LostWaxKitir::where('id', $kitir->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $lockedKitir->update([
+                'print_count' => (int) $lockedKitir->print_count + 1,
+                'needs_reprint' => false,
+                'printed_at' => Carbon::now(),
+                'last_printed_by' => $user->id,
+            ]);
+
+            return $lockedKitir->fresh();
+        });
     }
 
     /**

@@ -18,6 +18,7 @@ class LostWaxKitir extends Model
         'tree_count',
         'quantity_pcs',
         'print_count',
+        'needs_reprint',
         'issued_at',
         'printed_at',
         'issued_by',
@@ -29,6 +30,7 @@ class LostWaxKitir extends Model
         'tree_count' => 'integer',
         'quantity_pcs' => 'integer',
         'print_count' => 'integer',
+        'needs_reprint' => 'boolean',
         'issued_at' => 'datetime',
         'printed_at' => 'datetime',
     ];

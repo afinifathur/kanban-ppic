@@ -52,6 +52,8 @@ class LayerControlReportController extends Controller
             'previewData' => null,
             'errorMessage' => $errorMessage,
             'recentReports' => $recentReports,
+            'sandOptions' => $this->reportService->getSandFormulaOptions(),
+            'selectedSandOption' => null,
         ]);
     }
 
@@ -60,8 +62,12 @@ class LayerControlReportController extends Controller
         $validated = $request->validate([
             'rack_id' => 'required|integer|exists:lost_wax_coating_racks,id',
             'entry_date' => 'required|date',
+            'sand_formula_option' => 'required|string|in:ZIRCON,AURORA,MANUAL',
             'tree_ids' => 'required|array|min:1',
             'tree_ids.*' => 'required|integer',
+        ], [
+            'sand_formula_option.required' => 'Opsi formula SAND wajib dipilih sebelum melakukan preview.',
+            'sand_formula_option.in' => 'Opsi formula SAND tidak valid. Pilih ZIRCON, AURORA, atau MANUAL.',
         ]);
 
         $racks = LostWaxCoatingRack::where('status', 'active')
@@ -70,6 +76,7 @@ class LayerControlReportController extends Controller
 
         $rackId = (int) $validated['rack_id'];
         $entryDate = (string) $validated['entry_date'];
+        $sandFormulaOption = strtoupper(trim((string) $validated['sand_formula_option']));
         $treeIds = $validated['tree_ids'];
 
         $candidatesData = $this->reportService->getEligibleCandidates($rackId, $entryDate);
@@ -77,7 +84,7 @@ class LayerControlReportController extends Controller
         $errorMessage = null;
 
         try {
-            $previewData = $this->reportService->buildPreviewData($rackId, $entryDate, $treeIds);
+            $previewData = $this->reportService->buildPreviewData($rackId, $entryDate, $treeIds, $sandFormulaOption);
         } catch (InvalidArgumentException $e) {
             $errorMessage = $e->getMessage();
         }
@@ -96,6 +103,8 @@ class LayerControlReportController extends Controller
             'previewData' => $previewData,
             'errorMessage' => $errorMessage,
             'recentReports' => $recentReports,
+            'sandOptions' => $this->reportService->getSandFormulaOptions(),
+            'selectedSandOption' => $sandFormulaOption,
         ]);
     }
 
@@ -104,9 +113,13 @@ class LayerControlReportController extends Controller
         $validated = $request->validate([
             'rack_id' => 'required|integer|exists:lost_wax_coating_racks,id',
             'entry_date' => 'required|date',
+            'sand_formula_option' => 'required|string|in:ZIRCON,AURORA,MANUAL',
             'tree_ids' => 'required|array|min:1',
             'tree_ids.*' => 'required|integer',
             'idempotency_key' => 'nullable|string|max:64',
+        ], [
+            'sand_formula_option.required' => 'Opsi formula SAND wajib dipilih sebelum konfirmasi.',
+            'sand_formula_option.in' => 'Opsi formula SAND tidak valid. Pilih ZIRCON, AURORA, atau MANUAL.',
         ]);
 
         try {
@@ -115,7 +128,8 @@ class LayerControlReportController extends Controller
                 (string) $validated['entry_date'],
                 $validated['tree_ids'],
                 $request->user(),
-                $validated['idempotency_key'] ?? null
+                $validated['idempotency_key'] ?? null,
+                $validated['sand_formula_option']
             );
         } catch (InvalidArgumentException $e) {
             return redirect()

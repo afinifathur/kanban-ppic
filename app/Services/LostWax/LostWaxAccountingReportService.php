@@ -104,10 +104,11 @@ class LostWaxAccountingReportService
             ->select(DB::raw('COALESCE(pol.code, pol_dir.code, wo.et_code) as code'))
             ->pluck('code')->toArray();
 
-        // D. Casting results completed in period
+        // D. Casting results completed in period (ACTIVE details only)
         $castCodes = DB::table('lost_wax_casting_result_trees as crt')
             ->join('lost_wax_casting_results as cr', 'cr.id', '=', 'crt.lost_wax_casting_result_id')
             ->where('cr.status', 'COMPLETED')
+            ->where('crt.status', \App\Models\LostWaxCastingResultTree::STATUS_ACTIVE)
             ->whereBetween('cr.cast_date', [$dateFromDate, $dateToDate])
             ->pluck('crt.production_code')->toArray();
 
@@ -360,10 +361,11 @@ class LostWaxAccountingReportService
             ->groupBy(DB::raw('COALESCE(pol.code, pol_dir.code, wo.et_code)'))
             ->get()->keyBy('code');
 
-        // 7. Stage 10: HASIL COR (LostWaxCastingResultTree & LostWaxCastingResult)
+        // 7. Stage 10: HASIL COR (LostWaxCastingResultTree ACTIVE & LostWaxCastingResult)
         $corData = DB::table('lost_wax_casting_result_trees as crt')
             ->join('lost_wax_casting_results as cr', 'cr.id', '=', 'crt.lost_wax_casting_result_id')
             ->where('cr.status', 'COMPLETED')
+            ->where('crt.status', \App\Models\LostWaxCastingResultTree::STATUS_ACTIVE)
             ->whereBetween('cr.cast_date', [$dateFromDate, $dateToDate])
             ->whereIn('crt.production_code', $candidateCodes)
             ->select(

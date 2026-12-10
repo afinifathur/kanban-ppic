@@ -6,10 +6,12 @@ use App\Models\LostWaxCoatingRack;
 use App\Models\LostWaxLayerControlReport;
 use App\Models\LostWaxLayerControlReportItem;
 use App\Models\LostWaxLayerControlReportLayer;
+use App\Models\LostWaxLayerControlReportRevision;
 use App\Models\LostWaxScanEvent;
 use App\Models\LostWaxTree;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +22,44 @@ class LayerControlReportService
     public const TIMEZONE = 'Asia/Jakarta';
 
     public const MAX_REPORT_NUMBER_RETRIES = 3;
+
+    public const PERMISSION_REVISE_REPORT = 'revise_lost_wax_layer_control_reports';
+
+    public const SAND_OPTION_ZIRCON = 'ZIRCON';
+
+    public const SAND_OPTION_AURORA = 'AURORA';
+
+    public const SAND_OPTION_MANUAL = 'MANUAL';
+
+    public const SAND_FORMULAS = [
+        self::SAND_OPTION_ZIRCON => [
+            1 => 'ZIRCON',
+            2 => 'ZIRCON / 60 S',
+            3 => '60 S / 35 S',
+            4 => '60 S / 35 S / 22 S',
+            5 => '35 S / 22 S',
+            6 => '22 S / MF',
+            7 => 'MF',
+        ],
+        self::SAND_OPTION_AURORA => [
+            1 => 'AURORA',
+            2 => '60 S / 35 S',
+            3 => '35 S',
+            4 => '35 S / 22 S',
+            5 => '22 S',
+            6 => '22 S / MF',
+            7 => 'MF',
+        ],
+        self::SAND_OPTION_MANUAL => [
+            1 => '',
+            2 => '',
+            3 => '',
+            4 => '',
+            5 => '',
+            6 => '',
+            7 => '',
+        ],
+    ];
 
     public const LAYER_STAGES = [
         1 => 'layer_1',
@@ -310,8 +350,14 @@ class LayerControlReportService
         string $entryDate,
         array $rawTreeIds,
         User $user,
-        ?string $idempotencyKey = null
+        ?string $idempotencyKey = null,
+        ?string $sandFormulaOption = null
     ): LostWaxLayerControlReport {
+        $normalizedSandOption = null;
+        if ($sandFormulaOption !== null && trim($sandFormulaOption) !== '') {
+            $normalizedSandOption = strtoupper(trim($sandFormulaOption));
+            $this->resolveSandFormula($normalizedSandOption);
+        }
         $treeIds = array_values(array_unique(array_filter(array_map('intval', $rawTreeIds), fn (int $id) => $id > 0)));
         if (empty($treeIds)) {
             throw new InvalidArgumentException('Minimal satu barcode tree harus dipilih untuk konfirmasi Layer Control Report.');
@@ -328,7 +374,7 @@ class LayerControlReportService
                 ->where('idempotency_key', $cleanIdempotencyKey)
                 ->first();
             if ($existing) {
-                return $this->validateIdempotencyPayload($existing, $rackId, $parsedDate);
+                return $this->validateIdempotencyPayload($existing, $rackId, $parsedDate, $normalizedSandOption);
             }
         }
 
@@ -345,14 +391,14 @@ class LayerControlReportService
             $attempt++;
 
             try {
-                return DB::transaction(function () use ($rack, $rackLabel, $parsedDate, $treeIds, $user, $cleanIdempotencyKey) {
+                return DB::transaction(function () use ($rack, $rackLabel, $parsedDate, $treeIds, $user, $cleanIdempotencyKey, $normalizedSandOption) {
                     if ($cleanIdempotencyKey !== null) {
                         $existingLocked = LostWaxLayerControlReport::with(['items', 'layers'])
                             ->where('idempotency_key', $cleanIdempotencyKey)
                             ->lockForUpdate()
                             ->first();
                         if ($existingLocked) {
-                            return $this->validateIdempotencyPayload($existingLocked, (int) $rack->id, $parsedDate);
+                            return $this->validateIdempotencyPayload($existingLocked, (int) $rack->id, $parsedDate, $normalizedSandOption);
                         }
                     }
 
@@ -485,6 +531,7 @@ class LayerControlReportService
                     'rack_label_snapshot' => $rackLabel,
                     'entry_date' => $parsedDate,
                     'status' => LostWaxLayerControlReport::STATUS_CONFIRMED,
+                    'sand_formula_option' => $normalizedSandOption,
                     'total_tanjek' => $totalTanjek,
                     'total_pcs' => $totalPcs,
                     'fitting_tanjek' => $fittingTanjek,
@@ -515,7 +562,24 @@ class LayerControlReportService
                     ]);
                 }
 
-                return $report->load(['items', 'layers']);
+                $report->load(['items', 'layers']);
+
+                if ($normalizedSandOption !== null) {
+                    LostWaxLayerControlReportRevision::create([
+                        'report_id' => $report->id,
+                        'revision_number' => 0,
+                        'previous_sand_option' => null,
+                        'new_sand_option' => $normalizedSandOption,
+                        'revision_reason' => 'Initial confirmed snapshot (Rev. 00)',
+                        'revised_by' => $user->id,
+                        'revised_by_name_snapshot' => $user->name,
+                        'revised_at' => $now,
+                        'snapshot_payload' => $this->buildRevisionSnapshotPayload($report, $normalizedSandOption, 0),
+                        'idempotency_key' => null,
+                    ]);
+                }
+
+                return $report;
                 });
             } catch (QueryException $e) {
                 if ($cleanIdempotencyKey !== null && self::isIdempotencyCollision($e)) {
@@ -523,7 +587,7 @@ class LayerControlReportService
                         ->where('idempotency_key', $cleanIdempotencyKey)
                         ->first();
                     if ($existing) {
-                        return $this->validateIdempotencyPayload($existing, (int) $rack->id, $parsedDate);
+                        return $this->validateIdempotencyPayload($existing, (int) $rack->id, $parsedDate, $normalizedSandOption);
                     }
                 }
 
@@ -544,10 +608,17 @@ class LayerControlReportService
         }
     }
 
-    protected function validateIdempotencyPayload(LostWaxLayerControlReport $existing, int $rackId, string $parsedDate): LostWaxLayerControlReport
-    {
+    protected function validateIdempotencyPayload(
+        LostWaxLayerControlReport $existing,
+        int $rackId,
+        string $parsedDate,
+        ?string $normalizedSandOption = null
+    ): LostWaxLayerControlReport {
         $existingDate = $existing->entry_date ? $existing->entry_date->toDateString() : null;
-        if ((int) $existing->rack_id !== $rackId || $existingDate !== $parsedDate) {
+        $sandMismatch = $normalizedSandOption !== null
+            && strtoupper((string) $existing->sand_formula_option) !== $normalizedSandOption;
+
+        if ((int) $existing->rack_id !== $rackId || $existingDate !== $parsedDate || $sandMismatch) {
             throw new InvalidArgumentException(
                 "Idempotency key sudah digunakan untuk konteks laporan berbeda ({$existing->report_number})."
             );
@@ -721,8 +792,19 @@ class LayerControlReportService
      *
      * @throws InvalidArgumentException
      */
-    public function buildPreviewData(int $rackId, string $entryDate, array $rawTreeIds): array
-    {
+    public function buildPreviewData(
+        int $rackId,
+        string $entryDate,
+        array $rawTreeIds,
+        ?string $sandFormulaOption = null
+    ): array {
+        $normalizedSandOption = null;
+        $sandValues = null;
+        if ($sandFormulaOption !== null) {
+            $normalizedSandOption = strtoupper(trim($sandFormulaOption));
+            $sandValues = $this->resolveSandFormula($normalizedSandOption);
+        }
+
         $treeIds = array_values(array_unique(array_filter(array_map('intval', $rawTreeIds), fn (int $id) => $id > 0)));
         if (empty($treeIds)) {
             throw new InvalidArgumentException('Minimal satu barcode tree harus dipilih untuk melihat preview.');
@@ -769,6 +851,7 @@ class LayerControlReportService
                 'scan_date' => null,
                 'scan_started_at' => null,
                 'operator_name' => null,
+                'sand_value' => $sandValues ? ($sandValues[$num] ?? '') : '',
             ];
         }
 
@@ -902,6 +985,8 @@ class LayerControlReportService
             'rack' => $rack,
             'rack_label' => $rackLabel,
             'entry_date' => $parsedDate,
+            'sand_formula_option' => $normalizedSandOption,
+            'sand_values' => $sandValues,
             'selected_tree_ids' => $treeIds,
             'grouped_rows' => array_values($groupedRows),
             'physical_items' => $physicalItems,
@@ -1007,18 +1092,32 @@ class LayerControlReportService
             }
         }
 
+        $activeRevision = $this->getActiveRevision($report);
+        $effectiveSandOption = $activeRevision
+            ? $activeRevision->new_sand_option
+            : $report->sand_formula_option;
+
+        $normalizedEffectiveSand = $effectiveSandOption !== null ? strtoupper(trim((string) $effectiveSandOption)) : null;
+        $sandValues = ($normalizedEffectiveSand !== null && array_key_exists($normalizedEffectiveSand, self::SAND_FORMULAS))
+            ? $this->resolveSandFormula($normalizedEffectiveSand)
+            : null;
+
         $layers = $report->layers->map(fn ($layer) => [
             'layer_number' => (int) $layer->layer_number,
             'layer_stage' => $layer->layer_stage,
             'scan_date' => $layer->scan_date ? $layer->scan_date->toDateString() : null,
             'scan_started_at' => $layer->scan_started_at,
             'operator_name' => $layer->operator_name_snapshot,
+            'sand_value' => $sandValues !== null ? ($sandValues[(int) $layer->layer_number] ?? '') : null,
         ])->values()->all();
 
         return [
             'report' => $report,
             'rack_label' => $rackLabel,
             'entry_date' => $entryDate,
+            'sand_formula_option' => $effectiveSandOption,
+            'sand_values' => $sandValues,
+            'active_revision_code' => $activeRevision?->revision_code ?? 'Rev. 00',
             'grouped_rows' => array_values($groupedRows),
             'layers' => $layers,
             'totals' => [
@@ -1048,5 +1147,252 @@ class LayerControlReportService
         }
 
         return $prefix.str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Authorize revision operations strictly for explicitly permitted Admin PPIC users.
+     *
+     * @throws AuthorizationException
+     */
+    public function authorizeRevision(User $user): void
+    {
+        if (! $user->can(self::PERMISSION_REVISE_REPORT)) {
+            throw new AuthorizationException('Anda tidak memiliki izin untuk merevisi Layer Control Report.');
+        }
+    }
+
+    /**
+     * Return all canonical SAND formula options and their 7-layer values.
+     *
+     * @return array<string, array{code: string, label: string, layers: array<int, string>}>
+     */
+    public function getSandFormulaOptions(): array
+    {
+        return [
+            self::SAND_OPTION_ZIRCON => [
+                'code' => self::SAND_OPTION_ZIRCON,
+                'label' => 'Option A — ZIRCON',
+                'layers' => self::SAND_FORMULAS[self::SAND_OPTION_ZIRCON],
+            ],
+            self::SAND_OPTION_AURORA => [
+                'code' => self::SAND_OPTION_AURORA,
+                'label' => 'Option B — AURORA',
+                'layers' => self::SAND_FORMULAS[self::SAND_OPTION_AURORA],
+            ],
+            self::SAND_OPTION_MANUAL => [
+                'code' => self::SAND_OPTION_MANUAL,
+                'label' => 'Option C — MANUAL (Kosong / Tulis Tangan)',
+                'layers' => self::SAND_FORMULAS[self::SAND_OPTION_MANUAL],
+            ],
+        ];
+    }
+
+    /**
+     * Resolve 7-layer SAND values for a canonical formula option.
+     *
+     * @return array<int, string>
+     *
+     * @throws InvalidArgumentException
+     */
+    public function resolveSandFormula(string $option): array
+    {
+        $normalized = strtoupper(trim($option));
+        if (! array_key_exists($normalized, self::SAND_FORMULAS)) {
+            throw new InvalidArgumentException("Opsi formula SAND '{$option}' tidak valid. Pilih ZIRCON, AURORA, atau MANUAL.");
+        }
+
+        return self::SAND_FORMULAS[$normalized];
+    }
+
+    public function getActiveRevision(LostWaxLayerControlReport $report): ?LostWaxLayerControlReportRevision
+    {
+        return LostWaxLayerControlReportRevision::where('report_id', $report->id)
+            ->orderByDesc('revision_number')
+            ->first();
+    }
+
+    public function getRevisionHistory(LostWaxLayerControlReport $report): Collection
+    {
+        return LostWaxLayerControlReportRevision::where('report_id', $report->id)
+            ->orderBy('revision_number', 'asc')
+            ->get();
+    }
+
+    /**
+     * Create an append-only immutable revision for an existing Layer Control Report.
+     * Never updates or deletes the original report header, items, or layers.
+     *
+     * @throws AuthorizationException
+     * @throws InvalidArgumentException
+     */
+    public function createRevision(
+        LostWaxLayerControlReport $report,
+        string $newSandOption,
+        string $reason,
+        User $user,
+        ?string $idempotencyKey = null
+    ): LostWaxLayerControlReportRevision {
+        $this->authorizeRevision($user);
+
+        $normalizedOption = strtoupper(trim($newSandOption));
+        $this->resolveSandFormula($normalizedOption);
+
+        $cleanReason = trim($reason);
+        if ($cleanReason === '') {
+            throw new InvalidArgumentException('Alasan revisi wajib diisi.');
+        }
+
+        $cleanIdempotencyKey = $idempotencyKey !== null && trim($idempotencyKey) !== ''
+            ? substr(trim($idempotencyKey), 0, 64)
+            : null;
+
+        if ($cleanIdempotencyKey !== null) {
+            $existing = LostWaxLayerControlReportRevision::where('idempotency_key', $cleanIdempotencyKey)->first();
+            if ($existing) {
+                return $this->validateRevisionIdempotency($existing, (int) $report->id, $normalizedOption, $cleanReason, (int) $user->id);
+            }
+        }
+
+        try {
+            return DB::transaction(function () use ($report, $normalizedOption, $cleanReason, $user, $cleanIdempotencyKey) {
+                // 1. Lock parent immutable report header FIRST
+                $lockedReport = LostWaxLayerControlReport::with(['items', 'layers', 'confirmer'])
+                    ->where('id', $report->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                // 2. Re-check idempotency_key AFTER parent lock is acquired
+                if ($cleanIdempotencyKey !== null) {
+                    $existingLocked = LostWaxLayerControlReportRevision::where('idempotency_key', $cleanIdempotencyKey)
+                        ->lockForUpdate()
+                        ->first();
+                    if ($existingLocked) {
+                        return $this->validateRevisionIdempotency($existingLocked, (int) $lockedReport->id, $normalizedOption, $cleanReason, (int) $user->id);
+                    }
+                }
+
+                // 3. Lock existing revisions in ascending revision_number order
+                $existingRevisions = LostWaxLayerControlReportRevision::where('report_id', $lockedReport->id)
+                    ->orderBy('revision_number', 'asc')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($existingRevisions->isEmpty()) {
+                    // Materialize Rev. 00 from original immutable snapshot before recording Rev. 01
+                    $originalSand = $lockedReport->sand_formula_option;
+                    $rev00Sand = $originalSand ?: LostWaxLayerControlReportRevision::SAND_LEGACY_UNSPECIFIED;
+                    $rev00AuthorName = $lockedReport->confirmed_by_name_snapshot
+                        ?? $lockedReport->confirmer?->name
+                        ?? 'System';
+
+                    LostWaxLayerControlReportRevision::create([
+                        'report_id' => $lockedReport->id,
+                        'revision_number' => 0,
+                        'previous_sand_option' => null,
+                        'new_sand_option' => $rev00Sand,
+                        'revision_reason' => 'Initial confirmed snapshot (Rev. 00)',
+                        'revised_by' => $lockedReport->confirmed_by,
+                        'revised_by_name_snapshot' => $rev00AuthorName,
+                        'revised_at' => $lockedReport->confirmed_at,
+                        'snapshot_payload' => $this->buildRevisionSnapshotPayload($lockedReport, $originalSand, 0),
+                        'idempotency_key' => null,
+                    ]);
+
+                    $previousSandOption = $originalSand;
+                    $nextRevNumber = 1;
+                } else {
+                    $latest = $existingRevisions->last();
+                    $previousSandOption = $latest->new_sand_option;
+                    $nextRevNumber = (int) $latest->revision_number + 1;
+                }
+
+                return LostWaxLayerControlReportRevision::create([
+                    'report_id' => $lockedReport->id,
+                    'revision_number' => $nextRevNumber,
+                    'previous_sand_option' => $previousSandOption,
+                    'new_sand_option' => $normalizedOption,
+                    'revision_reason' => $cleanReason,
+                    'revised_by' => $user->id,
+                    'revised_by_name_snapshot' => $user->name,
+                    'revised_at' => Carbon::now(self::TIMEZONE),
+                    'snapshot_payload' => $this->buildRevisionSnapshotPayload($lockedReport, $normalizedOption, $nextRevNumber),
+                    'idempotency_key' => $cleanIdempotencyKey,
+                ]);
+            });
+        } catch (QueryException $e) {
+            if ($cleanIdempotencyKey !== null && $this->isRevisionIdempotencyCollision($e)) {
+                $existing = LostWaxLayerControlReportRevision::where('idempotency_key', $cleanIdempotencyKey)->first();
+                if ($existing) {
+                    return $this->validateRevisionIdempotency($existing, (int) $report->id, $normalizedOption, $cleanReason, (int) $user->id);
+                }
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Build immutable JSON snapshot payload exclusively from the saved report snapshot tables.
+     *
+     * @return array<string, mixed>
+     */
+    protected function buildRevisionSnapshotPayload(
+        LostWaxLayerControlReport $report,
+        ?string $sandOption,
+        int $revisionNumber
+    ): array {
+        $display = $this->buildSnapshotDisplayData($report);
+        $sandValues = ($sandOption !== null && array_key_exists(strtoupper($sandOption), self::SAND_FORMULAS))
+            ? $this->resolveSandFormula($sandOption)
+            : null;
+
+        return [
+            'revision_number' => $revisionNumber,
+            'revision_code' => 'Rev. '.str_pad((string) $revisionNumber, 2, '0', STR_PAD_LEFT),
+            'report_number' => $report->report_number,
+            'entry_date' => $display['entry_date'],
+            'rack_label' => $display['rack_label'],
+            'sand_formula_option' => $sandOption,
+            'sand_values' => $sandValues,
+            'grouped_rows' => $display['grouped_rows'],
+            'layers' => $display['layers'],
+            'totals' => $display['totals'],
+        ];
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    protected function validateRevisionIdempotency(
+        LostWaxLayerControlReportRevision $existing,
+        int $targetReportId,
+        string $normalizedSandOption,
+        string $cleanReason,
+        int $userId
+    ): LostWaxLayerControlReportRevision {
+        if ((int) $existing->report_id !== $targetReportId
+            || strtoupper((string) $existing->new_sand_option) !== $normalizedSandOption
+            || trim((string) $existing->revision_reason) !== $cleanReason
+            || (int) $existing->revised_by !== $userId) {
+            throw new InvalidArgumentException('Idempotency key sudah digunakan untuk revisi laporan, alasan, penulis, atau opsi SAND yang berbeda.');
+        }
+
+        return $existing;
+    }
+
+    protected function isRevisionIdempotencyCollision(QueryException $e): bool
+    {
+        $sqlState = (string) ($e->errorInfo[0] ?? $e->getCode());
+        $driverCode = (int) ($e->errorInfo[1] ?? 0);
+        $message = strtolower($e->getMessage());
+
+        $isUnique = $sqlState === '23000'
+            || $sqlState === '23505'
+            || $driverCode === 1062
+            || $driverCode === 19
+            || str_contains($message, 'unique constraint')
+            || str_contains($message, 'duplicate entry');
+
+        return $isUnique && (str_contains($message, 'idempotency_key') || str_contains($message, 'uk_lw_lcr_rev_idempotency'));
     }
 }

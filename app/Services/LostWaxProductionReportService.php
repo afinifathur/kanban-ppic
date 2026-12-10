@@ -359,7 +359,8 @@ class LostWaxProductionReportService
         // 3B. STAGE: COR (LostWaxCastingResult + LostWaxCastingResultTree)
         // -------------------------------------------------------------
         if ($selectedStage === 'all' || $selectedStage === 'cor') {
-            $corTreesQuery = \App\Models\LostWaxCastingResultTree::with([
+            $corTreesQuery = \App\Models\LostWaxCastingResultTree::where('status', \App\Models\LostWaxCastingResultTree::STATUS_ACTIVE)
+                ->with([
                 'castingResult',
                 'tree.printOrderLine.productionPlan',
                 'tree.workOrder.itemReference',

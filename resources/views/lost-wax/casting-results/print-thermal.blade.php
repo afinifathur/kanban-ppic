@@ -341,7 +341,9 @@
 
         // Extract all tree records
         $allTrees = collect();
-        if (isset($castingResult->trees) && $castingResult->trees->isNotEmpty()) {
+        if (isset($castingResult->activeTrees) && $castingResult->activeTrees->isNotEmpty()) {
+            $allTrees = $castingResult->activeTrees;
+        } elseif (isset($castingResult->trees) && $castingResult->trees->isNotEmpty()) {
             $allTrees = $castingResult->trees;
         } elseif (!empty($chunks)) {
             foreach ($chunks as $c) {

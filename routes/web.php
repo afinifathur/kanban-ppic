@@ -246,6 +246,8 @@ Route::middleware(['auth'])->group(function () {
         Route::middleware(['permission:access_planning|access_execution'])->group(function () {
             Route::get('/casting-results', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'index'])->name('casting-results.index');
             Route::get('/casting-results/create', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'create'])->name('casting-results.create');
+            Route::get('/casting-results/mobile', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'mobileCreate'])->name('casting-results.mobile');
+            Route::get('/casting-results/lookup-tree', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'lookupTree'])->name('casting-results.lookup-tree');
             Route::post('/casting-results', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'store'])->name('casting-results.store');
             Route::get('/casting-results/daily-report', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'dailyReport'])->name('casting-results.daily-report');
             Route::get('/casting-results/{castingResult}', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'show'])->name('casting-results.show');
@@ -259,6 +261,14 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/casting-results/{castingResult}/kitir-issue/{code}', [\App\Http\Controllers\LostWax\LostWaxKitirController::class, 'issue'])->where('code', '.*')->name('casting-results.kitir.issue');
             Route::get('/casting-results/{castingResult}/kitir-all', [\App\Http\Controllers\LostWax\LostWaxKitirController::class, 'printAll'])->name('casting-results.kitir.all');
             Route::get('/casting-results/{castingResult}/kitir/{code}', [\App\Http\Controllers\LostWax\LostWaxKitirController::class, 'print'])->where('code', '.*')->name('casting-results.kitir.print');
+        });
+
+        // Casting Result Correction Workspace (Phase 1.7B.1 - 1.7B.2) - strictly protected by dedicated permission
+        Route::middleware(['permission:'.\App\Services\LostWax\LostWaxCastingResultService::PERMISSION_CORRECT_CASTING_RESULT])->group(function () {
+            Route::get('/casting-results/{castingResult}/correction-workspace', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'correctionWorkspace'])
+                ->name('casting-results.correction-workspace');
+            Route::post('/casting-results/{castingResult}/append-trees', [\App\Http\Controllers\LostWax\LostWaxCastingResultController::class, 'appendTrees'])
+                ->name('casting-results.append-trees');
         });
 
         // Production Status (Lost Wax Read Model) - accessible with execution or production visibility

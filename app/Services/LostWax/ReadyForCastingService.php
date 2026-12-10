@@ -2,12 +2,312 @@
 
 namespace App\Services\LostWax;
 
+use App\Helpers\FormatHelper;
+use App\Models\LostWaxCastingResultTree;
+use App\Models\LostWaxScanEvent;
 use App\Models\LostWaxTree;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class ReadyForCastingService
 {
+    /**
+     * Apply RBAC product_scope filter to a LostWaxTree query.
+     */
+    public function applyProductScopeFilter(Builder $query, ?string $scope): Builder
+    {
+        if (! $scope) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $q) use ($scope) {
+            $q->whereHas('printOrderLine.productionPlan', function ($p) use ($scope) {
+                $p->where('product_scope', $scope);
+            })
+                ->orWhereHas('allocations.printOrderLine.productionPlan', function ($p) use ($scope) {
+                    $p->where('product_scope', $scope);
+                })
+                ->orWhereHas('workOrder', function ($w) use ($scope) {
+                    if ($scope === 'FLANGE_STAINLESS') {
+                        $w->whereIn('family_code', ['3', '4']);
+                    } elseif ($scope === 'FLANGE_BESI') {
+                        $w->whereIn('family_code', ['6']);
+                    } elseif ($scope === 'FITTING_STAINLESS') {
+                        $w->whereIn('family_code', ['1', '2']);
+                    } else {
+                        $w->whereRaw('1=0');
+                    }
+                });
+        });
+    }
+
+    /**
+     * Check whether a loaded LostWaxTree matches the given RBAC product_scope.
+     */
+    public function matchesProductScope(LostWaxTree $tree, ?string $scope): bool
+    {
+        if (! $scope) {
+            return true;
+        }
+
+        if ($tree->printOrderLine?->productionPlan?->product_scope === $scope) {
+            return true;
+        }
+
+        foreach ($tree->allocations as $alloc) {
+            if ($alloc->printOrderLine?->productionPlan?->product_scope === $scope) {
+                return true;
+            }
+        }
+
+        if ($tree->workOrder) {
+            $familyCode = (string) $tree->workOrder->family_code;
+            if ($scope === 'FLANGE_STAINLESS' && in_array($familyCode, ['3', '4'], true)) {
+                return true;
+            }
+            if ($scope === 'FLANGE_BESI' && in_array($familyCode, ['6'], true)) {
+                return true;
+            }
+            if ($scope === 'FITTING_STAINLESS' && in_array($familyCode, ['1', '2'], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Evaluate whether a LostWaxTree is eligible for Casting Result input,
+     * returning a structured decision with specific reason code and message.
+     *
+     * @return array{
+     *     eligible: bool,
+     *     reason_code: ?string,
+     *     message: ?string,
+     *     usable_quantity: int,
+     *     siap_cor_event: ?LostWaxScanEvent,
+     *     active_heat_number: ?string
+     * }
+     */
+    public function evaluateTreeEligibility(LostWaxTree $tree, ?string $scope = null): array
+    {
+        if (! $this->matchesProductScope($tree, $scope)) {
+            return [
+                'eligible' => false,
+                'reason_code' => 'OUT_OF_SCOPE',
+                'message' => 'Traveler Card tidak sesuai dengan otorisasi product_scope Anda.',
+                'usable_quantity' => 0,
+                'siap_cor_event' => null,
+                'active_heat_number' => null,
+            ];
+        }
+
+        if ($tree->status === 'cancelled') {
+            return [
+                'eligible' => false,
+                'reason_code' => 'CANCELLED',
+                'message' => "Traveler Card [{$tree->barcode}] berstatus DIBATALKAN dan tidak dapat diproses.",
+                'usable_quantity' => 0,
+                'siap_cor_event' => null,
+                'active_heat_number' => null,
+            ];
+        }
+
+        $activeConsumption = LostWaxCastingResultTree::query()
+            ->with('castingResult:id,heat_number')
+            ->where('active_tree_id', $tree->id)
+            ->first();
+
+        if ($activeConsumption) {
+            $heatNumber = $activeConsumption->castingResult?->heat_number ?? '-';
+
+            return [
+                'eligible' => false,
+                'reason_code' => 'ALREADY_CAST',
+                'message' => "Traveler Card [{$tree->barcode}] sudah masuk Heat Number [{$heatNumber}].",
+                'usable_quantity' => 0,
+                'siap_cor_event' => null,
+                'active_heat_number' => $heatNumber,
+            ];
+        }
+
+        if ($tree->current_stage !== 'siap_cor') {
+            return [
+                'eligible' => false,
+                'reason_code' => 'NOT_READY_FOR_CASTING',
+                'message' => "Traveler Card [{$tree->barcode}] belum scan Siap Cor / belum berada di antrean Siap Cor (Status saat ini: {$tree->current_stage}).",
+                'usable_quantity' => 0,
+                'siap_cor_event' => null,
+                'active_heat_number' => null,
+            ];
+        }
+
+        $siapCorEvent = $tree->relationLoaded('scanEvents')
+            ? $tree->scanEvents
+                ->where('stage', 'siap_cor')
+                ->where('result', 'success')
+                ->sortByDesc('scanned_at')
+                ->sortByDesc('id')
+                ->first()
+            : $tree->scanEvents()
+                ->where('stage', 'siap_cor')
+                ->where('result', 'success')
+                ->whereDoesntHave('void')
+                ->orderByDesc('scanned_at')
+                ->orderByDesc('id')
+                ->first();
+
+        if (! $siapCorEvent) {
+            return [
+                'eligible' => false,
+                'reason_code' => 'NO_SIAP_COR_SCAN',
+                'message' => "Traveler Card [{$tree->barcode}] belum melalui verifikasi Scan Siap Cor yang sah.",
+                'usable_quantity' => 0,
+                'siap_cor_event' => null,
+                'active_heat_number' => null,
+            ];
+        }
+
+        $usableQty = (int) $tree->usable_quantity;
+        if ($usableQty <= 0) {
+            return [
+                'eligible' => false,
+                'reason_code' => 'ZERO_USABLE_QTY',
+                'message' => "Traveler Card [{$tree->barcode}] memiliki Qty Siap Cor 0 PCS (Gross: {$tree->quantity}, Defect: {$tree->total_defect_quantity}).",
+                'usable_quantity' => 0,
+                'siap_cor_event' => $siapCorEvent,
+                'active_heat_number' => null,
+            ];
+        }
+
+        return [
+            'eligible' => true,
+            'reason_code' => null,
+            'message' => null,
+            'usable_quantity' => $usableQty,
+            'siap_cor_event' => $siapCorEvent,
+            'active_heat_number' => null,
+        ];
+    }
+
+    /**
+     * Resolve production metadata & multi-allocation summary for a LostWaxTree.
+     *
+     * @return array{
+     *     production_code: string,
+     *     codes: array<int, string>,
+     *     customer: string,
+     *     customers: array<int, string>,
+     *     item_name: string,
+     *     material: string,
+     *     size: ?string,
+     *     spk_number: string,
+     *     usable_quantity: int,
+     *     gross_pcs: int,
+     *     defect_pcs: int,
+     *     is_multi_allocated: bool,
+     *     allocations: array<int, array<string, mixed>>
+     * }
+     */
+    public function resolveTreeSnapshotMetadata(LostWaxTree $tree): array
+    {
+        $usableQty = (int) $tree->usable_quantity;
+        $grossQty = (int) $tree->quantity;
+        $defectQty = (int) $tree->total_defect_quantity;
+
+        $hasAllocations = $tree->allocations->isNotEmpty();
+        $treeCodes = [];
+        $treeCustomers = [];
+        $treeProducts = [];
+        $treeMaterials = [];
+        $treeSizes = [];
+        $allocationBreakdown = [];
+
+        if ($hasAllocations) {
+            foreach ($tree->allocations as $alloc) {
+                $line = $alloc->printOrderLine;
+                $plan = $line?->productionPlan;
+                $c = $plan?->code ?? $line?->code ?? $tree->getSourceCode() ?? '-';
+                $cust = $plan?->customer ?? $line?->customer ?? $tree->getSourceCustomer() ?? '-';
+                $prod = $plan?->item_name ?? $line?->item_name ?? $tree->getSourceProduct() ?? '-';
+                $mat = $plan?->aisi ?? $line?->aisi ?? $tree->getSourceAisi() ?? '-';
+                $sz = $line?->size ?? $plan?->size ?? $tree->getSourceSize();
+
+                if ($c !== '-' && ! in_array($c, $treeCodes, true)) {
+                    $treeCodes[] = $c;
+                }
+                if ($cust !== '-' && ! in_array($cust, $treeCustomers, true)) {
+                    $treeCustomers[] = $cust;
+                }
+                if ($prod !== '-' && ! in_array($prod, $treeProducts, true)) {
+                    $treeProducts[] = $prod;
+                }
+                if ($mat !== '-' && ! in_array($mat, $treeMaterials, true)) {
+                    $treeMaterials[] = $mat;
+                }
+                if ($sz !== null && $sz !== '' && $sz !== '-' && ! in_array($sz, $treeSizes, true)) {
+                    $treeSizes[] = $sz;
+                }
+
+                $allocationBreakdown[] = [
+                    'code' => $c,
+                    'customer' => $cust,
+                    'item_name' => $prod,
+                    'allocated_qty' => (int) $alloc->allocated_qty,
+                ];
+            }
+        }
+
+        $primaryCode = $tree->getSourceCode() ?? '-';
+        $primaryCustomer = $tree->getSourceCustomer() ?? '-';
+        $primaryProduct = $tree->getSourceProduct() ?? '-';
+        $primaryMaterial = $tree->getSourceAisi() ?? ($tree->printOrderLine?->productionPlan?->aisi ?? '-');
+        $primarySize = $tree->getSourceSize();
+
+        if (empty($treeCodes) && $primaryCode !== '-') {
+            $treeCodes[] = $primaryCode;
+        }
+        if (empty($treeCustomers) && $primaryCustomer !== '-') {
+            $treeCustomers[] = $primaryCustomer;
+        }
+        if (empty($treeProducts) && $primaryProduct !== '-') {
+            $treeProducts[] = $primaryProduct;
+        }
+        if (empty($treeMaterials) && $primaryMaterial !== '-') {
+            $treeMaterials[] = $primaryMaterial;
+        }
+        if (empty($treeSizes) && $primarySize !== null && $primarySize !== '' && $primarySize !== '-') {
+            $treeSizes[] = $primarySize;
+        }
+
+        $displayCode = ! empty($treeCodes) ? FormatHelper::formatDeduplicatedList($treeCodes, ', ', $primaryCode) : $primaryCode;
+        $displayCustomer = ! empty($treeCustomers) ? FormatHelper::formatDeduplicatedList($treeCustomers, ', ', $primaryCustomer) : $primaryCustomer;
+        $displayProduct = ! empty($treeProducts) ? FormatHelper::formatDeduplicatedList($treeProducts, ', ', $primaryProduct) : $primaryProduct;
+        $displayMaterial = ! empty($treeMaterials) ? FormatHelper::formatDeduplicatedList($treeMaterials, ', ', $primaryMaterial) : $primaryMaterial;
+        $displaySize = ! empty($treeSizes) ? FormatHelper::formatDeduplicatedList($treeSizes, ', ', $primarySize ?? '') : $primarySize;
+
+        $spkNumber = $tree->rangkaiExecution?->workOrder?->rangkai_order_number
+            ?? $tree->workOrder?->wo_number
+            ?? $tree->printOrderLine?->printOrder?->print_order_number
+            ?? '-';
+
+        return [
+            'production_code' => $displayCode,
+            'codes' => $treeCodes,
+            'customer' => $displayCustomer,
+            'customers' => $treeCustomers,
+            'item_name' => $displayProduct,
+            'material' => $displayMaterial,
+            'size' => $displaySize ?: null,
+            'spk_number' => $spkNumber,
+            'usable_quantity' => $usableQty,
+            'gross_pcs' => $grossQty,
+            'defect_pcs' => $defectQty,
+            'is_multi_allocated' => count($treeCodes) > 1 || count($allocationBreakdown) > 1,
+            'allocations' => $allocationBreakdown,
+        ];
+    }
     /**
      * Retrieve the queue of Traveler Cards that have completed Scan Siap Cor and are ready for casting.
      * Each Traveler Card is represented as exactly one row (FIFO ordered by Scan Siap Cor timestamp).
@@ -61,27 +361,7 @@ class ReadyForCastingService
             });
 
         // 2. Apply RBAC product scope when available
-        if ($scope) {
-            $query->where(function ($q) use ($scope) {
-                $q->whereHas('printOrderLine.productionPlan', function ($p) use ($scope) {
-                    $p->where('product_scope', $scope);
-                })
-                    ->orWhereHas('allocations.printOrderLine.productionPlan', function ($p) use ($scope) {
-                        $p->where('product_scope', $scope);
-                    })
-                    ->orWhereHas('workOrder', function ($w) use ($scope) {
-                        if ($scope === 'FLANGE_STAINLESS') {
-                            $w->whereIn('family_code', ['3', '4']);
-                        } elseif ($scope === 'FLANGE_BESI') {
-                            $w->whereIn('family_code', ['6']);
-                        } elseif ($scope === 'FITTING_STAINLESS') {
-                            $w->whereIn('family_code', ['1', '2']);
-                        } else {
-                            $w->whereRaw('1=0');
-                        }
-                    });
-            });
-        }
+        $this->applyProductScopeFilter($query, $scope);
 
         $trees = $query->get();
 
@@ -109,101 +389,33 @@ class ReadyForCastingService
             $scannedAtWib = $scannedAt ? $scannedAt->copy()->setTimezone('Asia/Jakarta') : null;
             $scanDateKey = $scannedAtWib ? $scannedAtWib->format('Y-m-d') : null;
             $scanDateLabel = $scannedAtWib ? $scannedAtWib->format('d-m-Y') : '-';
-            $grossQty = (int) $tree->quantity;
-            $defectQty = (int) $tree->total_defect_quantity;
 
             // C. Metadata resolution (handles multi-allocation without duplicating tree or PCS)
-            $hasAllocations = $tree->allocations->isNotEmpty();
-            $treeCodes = [];
-            $treeCustomers = [];
-            $treeProducts = [];
-            $treeMaterials = [];
-            $allocationBreakdown = [];
-
-            if ($hasAllocations) {
-                foreach ($tree->allocations as $alloc) {
-                    $line = $alloc->printOrderLine;
-                    $plan = $line?->productionPlan;
-                    $c = $plan?->code ?? $line?->code ?? $tree->getSourceCode() ?? '-';
-                    $cust = $plan?->customer ?? $line?->customer ?? $tree->getSourceCustomer() ?? '-';
-                    $prod = $plan?->item_name ?? $line?->item_name ?? $tree->getSourceProduct() ?? '-';
-                    $mat = $plan?->aisi ?? $line?->aisi ?? $tree->getSourceAisi() ?? '-';
-
-                    if ($c !== '-' && ! in_array($c, $treeCodes)) {
-                        $treeCodes[] = $c;
-                    }
-                    if ($cust !== '-' && ! in_array($cust, $treeCustomers)) {
-                        $treeCustomers[] = $cust;
-                    }
-                    if ($prod !== '-' && ! in_array($prod, $treeProducts)) {
-                        $treeProducts[] = $prod;
-                    }
-                    if ($mat !== '-' && ! in_array($mat, $treeMaterials)) {
-                        $treeMaterials[] = $mat;
-                    }
-
-                    $allocationBreakdown[] = [
-                        'code' => $c,
-                        'customer' => $cust,
-                        'item_name' => $prod,
-                        'allocated_qty' => (int) $alloc->allocated_qty,
-                    ];
-                }
-            }
-
-            // Fallbacks for single order / non-allocated tree
-            $primaryCode = $tree->getSourceCode() ?? '-';
-            $primaryCustomer = $tree->getSourceCustomer() ?? '-';
-            $primaryProduct = $tree->getSourceProduct() ?? '-';
-            $primaryMaterial = $tree->getSourceAisi() ?? ($tree->printOrderLine?->productionPlan?->aisi ?? '-');
-
-            if (empty($treeCodes) && $primaryCode !== '-') {
-                $treeCodes[] = $primaryCode;
-            }
-            if (empty($treeCustomers) && $primaryCustomer !== '-') {
-                $treeCustomers[] = $primaryCustomer;
-            }
-            if (empty($treeProducts) && $primaryProduct !== '-') {
-                $treeProducts[] = $primaryProduct;
-            }
-            if (empty($treeMaterials) && $primaryMaterial !== '-') {
-                $treeMaterials[] = $primaryMaterial;
-            }
-
-            $displayCode = ! empty($treeCodes) ? \App\Helpers\FormatHelper::formatDeduplicatedList($treeCodes, ', ', $primaryCode) : $primaryCode;
-            $displayCustomer = ! empty($treeCustomers) ? \App\Helpers\FormatHelper::formatDeduplicatedList($treeCustomers, ', ', $primaryCustomer) : $primaryCustomer;
-            $displayProduct = ! empty($treeProducts) ? \App\Helpers\FormatHelper::formatDeduplicatedList($treeProducts, ', ', $primaryProduct) : $primaryProduct;
-            $displayMaterial = ! empty($treeMaterials) ? \App\Helpers\FormatHelper::formatDeduplicatedList($treeMaterials, ', ', $primaryMaterial) : $primaryMaterial;
-
-            // SPK / WO Number resolution
-            $spkNumber = $tree->rangkaiExecution?->workOrder?->rangkai_order_number
-                ?? $tree->workOrder?->wo_number
-                ?? $tree->printOrderLine?->printOrder?->print_order_number
-                ?? '-';
+            $meta = $this->resolveTreeSnapshotMetadata($tree);
 
             $rawRows->push([
                 'tree_id' => $tree->id,
                 'barcode' => $tree->barcode,
                 'human_barcode' => $tree->human_barcode,
                 'tree_number' => (int) $tree->tree_number,
-                'production_code' => $displayCode,
-                'codes' => $treeCodes,
-                'customer' => $displayCustomer,
-                'customers' => $treeCustomers,
-                'item_name' => $displayProduct,
-                'material' => $displayMaterial,
-                'spk_number' => $spkNumber,
-                'quantity_pcs' => $usableQty,
-                'gross_pcs' => $grossQty,
-                'defect_pcs' => $defectQty,
+                'production_code' => $meta['production_code'],
+                'codes' => $meta['codes'],
+                'customer' => $meta['customer'],
+                'customers' => $meta['customers'],
+                'item_name' => $meta['item_name'],
+                'material' => $meta['material'],
+                'spk_number' => $meta['spk_number'],
+                'quantity_pcs' => $meta['usable_quantity'],
+                'gross_pcs' => $meta['gross_pcs'],
+                'defect_pcs' => $meta['defect_pcs'],
                 'scanned_at' => $scannedAt,
                 'scan_date' => $scanDateKey,
                 'scan_date_label' => $scanDateLabel,
                 'scanned_at_formatted' => $scannedAtWib ? $scannedAtWib->translatedFormat('d/m/Y H:i:s') : '-',
                 'scanned_time' => $scannedAtWib ? $scannedAtWib->format('H:i') : '-',
                 'scanned_diff' => $scannedAtWib ? $scannedAtWib->diffForHumans() : '-',
-                'is_multi_allocated' => count($treeCodes) > 1 || count($allocationBreakdown) > 1,
-                'allocations' => $allocationBreakdown,
+                'is_multi_allocated' => $meta['is_multi_allocated'],
+                'allocations' => $meta['allocations'],
             ]);
         }
 

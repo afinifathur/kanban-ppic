@@ -78,17 +78,17 @@ class FittingKitirSnapshotResolverService
         }
 
         $castingResult = $kitir->castingResult;
-        if ($castingResult && ! $castingResult->relationLoaded('trees')) {
+        if ($castingResult && ! $castingResult->relationLoaded('activeTrees')) {
             $castingResult->load([
-                'trees.tree.allocations.printOrderLine.productionPlan',
-                'trees.tree.printOrderLine.productionPlan',
-                'trees.tree.workOrder.itemReference',
+                'activeTrees.tree.allocations.printOrderLine.productionPlan',
+                'activeTrees.tree.printOrderLine.productionPlan',
+                'activeTrees.tree.workOrder.itemReference',
             ]);
         }
 
         $targetCode = trim((string) $kitir->production_code);
         $matchingResultTrees = $castingResult
-            ? $castingResult->trees->filter(fn ($t) => trim((string) $t->production_code) === $targetCode)->values()
+            ? $castingResult->activeTrees->filter(fn ($t) => trim((string) $t->production_code) === $targetCode)->values()
             : collect();
 
         $aggregated = [];
