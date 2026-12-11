@@ -301,7 +301,7 @@
                                         <td class="border border-slate-400 px-1.5 py-1 text-center">{{ $row['aisi'] }}</td>
                                         <td class="border border-slate-400 px-1.5 py-1 text-center">{{ $row['size'] }}</td>
                                         <td class="border border-slate-400 px-1.5 py-1 text-right font-mono">{{ number_format($row['tanjek']) }}</td>
-                                        <td class="border border-slate-400 px-1.5 py-1 text-right font-mono">{{ number_format($row['isi_pcs']) }}</td>
+                                        <td class="border border-slate-400 px-1.5 py-1 text-right font-mono">{{ $row['isi_display'] ?? ((int) $row['tanjek'] > 0 ? number_format($row['isi_pcs']) : '-') }}</td>
                                         <td class="border border-slate-400 px-1.5 py-1 text-right font-mono font-bold">{{ number_format($row['total_pcs']) }}</td>
                                         @for($l = 1; $l <= 7; $l++)
                                             <td class="border border-slate-400 px-1.5 py-1 text-right font-mono">{{ number_format($row['layers'][$l]) }}</td>

@@ -314,7 +314,7 @@
                         <td class="text-center">{{ $row['aisi'] }}</td>
                         <td class="text-center">{{ $row['size'] }}</td>
                         <td class="text-center mono">{{ number_format($row['tanjek']) }}</td>
-                        <td class="text-center mono">{{ number_format($row['isi_pcs']) }}</td>
+                        <td class="text-center mono">{{ $row['isi_display'] ?? ((int) $row['tanjek'] > 0 ? number_format($row['isi_pcs']) : '-') }}</td>
                         <td class="text-center mono bold">{{ number_format($row['total_pcs']) }}</td>
                         @for($l = 1; $l <= 7; $l++)
                             <td class="text-center mono">{{ number_format($row['layers'][$l]) }}</td>

@@ -981,6 +981,8 @@ class LayerControlReportService
             }
         }
 
+        $groupedRows = $this->applyGroupedIsiPerTanjek($groupedRows);
+
         return [
             'rack' => $rack,
             'rack_label' => $rackLabel,
@@ -1091,6 +1093,8 @@ class LayerControlReportService
                 }
             }
         }
+
+        $groupedRows = $this->applyGroupedIsiPerTanjek($groupedRows);
 
         $activeRevision = $this->getActiveRevision($report);
         $effectiveSandOption = $activeRevision
@@ -1394,5 +1398,58 @@ class LayerControlReportService
             || str_contains($message, 'duplicate entry');
 
         return $isUnique && (str_contains($message, 'idempotency_key') || str_contains($message, 'uk_lw_lcr_rev_idempotency'));
+    }
+
+    /**
+     * Calculate ISI = TOTAL PCS / TANJEK for each grouped row without silent rounding.
+     *
+     * @param  array<string, array<string, mixed>>  $groupedRows
+     * @return array<string, array<string, mixed>>
+     */
+    protected function applyGroupedIsiPerTanjek(array $groupedRows): array
+    {
+        foreach ($groupedRows as $key => $row) {
+            $tanjek = (int) ($row['tanjek'] ?? 0);
+            $totalPcs = (int) ($row['total_pcs'] ?? 0);
+            $calc = $this->resolveGroupedIsiPerTanjek($totalPcs, $tanjek);
+
+            $groupedRows[$key]['isi_pcs'] = $calc['isi_pcs'];
+            $groupedRows[$key]['isi_display'] = $calc['isi_display'];
+            $groupedRows[$key]['isi_exact_division'] = $calc['is_exact_division'];
+        }
+
+        return $groupedRows;
+    }
+
+    /**
+     * @return array{isi_pcs: int|float|null, isi_display: string, is_exact_division: bool}
+     */
+    public function resolveGroupedIsiPerTanjek(int $totalPcs, int $tanjek): array
+    {
+        if ($tanjek <= 0) {
+            return [
+                'isi_pcs' => null,
+                'isi_display' => '-',
+                'is_exact_division' => false,
+            ];
+        }
+
+        if ($totalPcs % $tanjek === 0) {
+            $exact = intdiv($totalPcs, $tanjek);
+
+            return [
+                'isi_pcs' => $exact,
+                'isi_display' => number_format($exact),
+                'is_exact_division' => true,
+            ];
+        }
+
+        $quotient = round($totalPcs / $tanjek, 2);
+
+        return [
+            'isi_pcs' => $quotient,
+            'isi_display' => rtrim(rtrim(number_format($quotient, 2, '.', ''), '0'), '.'),
+            'is_exact_division' => false,
+        ];
     }
 }

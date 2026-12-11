@@ -400,4 +400,126 @@ class LostWaxLayerControlReportPhaseLcr3aTest extends TestCase
             ->assertSee('Kabag Fitting');
         $this->assertNull($legacyReport->fresh()->sand_formula_option);
     }
+
+    public function test_print_and_preview_calculate_isi_as_total_pcs_divided_by_tanjek_without_altering_totals_or_layers(): void
+    {
+        $service = app(LayerControlReportService::class);
+        $entryDate = '2026-12-08';
+
+        $createGroupTrees = function (string $code, int $tanjekCount, int $qtyPerTree) use ($entryDate): array {
+            $plan = ProductionPlan::create([
+                'code' => $code,
+                'customer' => 'CUST-ISI',
+                'item_code' => 'ITEM-'.$code,
+                'item_name' => 'Item '.$code,
+                'aisi' => 'CF8M',
+                'size' => '2 Inch',
+                'weight' => 1.5,
+                'po_number' => 'PO-'.$code,
+                'po_quantity' => 500,
+                'qty_planned' => 500,
+                'qty_remaining' => 500,
+                'line_number' => 1,
+                'status' => 'planning',
+                'product_scope' => 'FITTING_STAINLESS',
+            ]);
+
+            $po = LostWaxPrintOrder::create([
+                'print_order_number' => 'PO-LW-'.$code,
+                'scheduled_date' => $entryDate,
+                'status' => 'ISSUED',
+                'created_by' => $this->user->id,
+            ]);
+
+            $line = LostWaxPrintOrderLine::create([
+                'lost_wax_print_order_id' => $po->id,
+                'production_plan_id' => $plan->id,
+                'code' => $plan->code,
+                'customer' => $plan->customer,
+                'item_name' => $plan->item_name,
+                'aisi' => $plan->aisi,
+                'size' => $plan->size,
+                'qty_ordered' => 500,
+                'execution_status' => 'COMPLETED',
+            ]);
+
+            $ids = [];
+            for ($i = 0; $i < $tanjekCount; $i++) {
+                $seq = self::$seq++;
+                $tree = LostWaxTree::create([
+                    'lost_wax_print_order_line_id' => $line->id,
+                    'rack_id' => $this->rack->id,
+                    'tree_number' => $seq,
+                    'barcode' => 'LWT-ISI-'.$seq,
+                    'quantity' => $qtyPerTree,
+                    'current_stage' => 'layer_1',
+                    'status' => 'generated',
+                    'require_layer_7' => false,
+                    'production_date' => $entryDate,
+                    'family_code' => '1',
+                    'daily_sequence' => $seq,
+                ]);
+                LostWaxScanEvent::create([
+                    'tree_id' => $tree->id,
+                    'barcode' => $tree->barcode,
+                    'stage' => 'layer_1',
+                    'result' => 'success',
+                    'operator_id' => $this->user->id,
+                    'scanned_at' => Carbon::parse($entryDate.' 09:00:00', LayerControlReportService::TIMEZONE),
+                ]);
+                $ids[] = $tree->id;
+            }
+
+            return $ids;
+        };
+
+        // 4 tanjek * 48 = 192 PCS (ISI = 48)
+        // 2 tanjek * 12 = 24 PCS  (ISI = 12)
+        // 8 tanjek * 16 = 128 PCS (ISI = 16)
+        $treeIds = array_merge(
+            $createGroupTrees('ISI-CODE-192', 4, 48),
+            $createGroupTrees('ISI-CODE-024', 2, 12),
+            $createGroupTrees('ISI-CODE-128', 8, 16)
+        );
+
+        $report = $service->confirmReport($this->rack->id, $entryDate, $treeIds, $this->user, null, 'ZIRCON');
+
+        $html = $this->actingAs($this->user)
+            ->get(route('lost-wax.layer-control-reports.print', $report))
+            ->assertOk()
+            ->getContent();
+
+        $upperRows = $this->extractTableRows($html, "//table[contains(@class, 'excel-table') and .//th[normalize-space()='TANJEK']]");
+        $byCode = [];
+        foreach ($upperRows as $r) {
+            $byCode[$r[1]] = $r;
+        }
+
+        // Columns: 0=NO, 1=KODE, 2=ITEM, 3=AISI, 4=SIZE, 5=TANJEK, 6=ISI, 7=TOTAL(PCS), 8..14=L1..L7
+        $this->assertEquals('4', $byCode['ISI-CODE-192'][5]);
+        $this->assertEquals('48', $byCode['ISI-CODE-192'][6]);
+        $this->assertEquals('192', $byCode['ISI-CODE-192'][7]);
+        $this->assertEquals('192', $byCode['ISI-CODE-192'][8]);
+
+        $this->assertEquals('2', $byCode['ISI-CODE-024'][5]);
+        $this->assertEquals('12', $byCode['ISI-CODE-024'][6]);
+        $this->assertEquals('24', $byCode['ISI-CODE-024'][7]);
+        $this->assertEquals('24', $byCode['ISI-CODE-024'][8]);
+
+        $this->assertEquals('8', $byCode['ISI-CODE-128'][5]);
+        $this->assertEquals('16', $byCode['ISI-CODE-128'][6]);
+        $this->assertEquals('128', $byCode['ISI-CODE-128'][7]);
+        $this->assertEquals('128', $byCode['ISI-CODE-128'][8]);
+
+        // Edge cases: zero tanjek & non-exact division (no silent rounding)
+        $zeroCalc = $service->resolveGroupedIsiPerTanjek(100, 0);
+        $this->assertNull($zeroCalc['isi_pcs']);
+        $this->assertSame('-', $zeroCalc['isi_display']);
+        $this->assertFalse($zeroCalc['is_exact_division']);
+
+        $nonExactCalc = $service->resolveGroupedIsiPerTanjek(97, 2);
+        $this->assertSame(48.5, $nonExactCalc['isi_pcs']);
+        $this->assertSame('48.5', $nonExactCalc['isi_display']);
+        $this->assertFalse($nonExactCalc['is_exact_division']);
+    }
 }
