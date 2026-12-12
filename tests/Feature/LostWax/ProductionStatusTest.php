@@ -97,9 +97,9 @@ class ProductionStatusTest extends TestCase
             ->get(route('lost-wax.production-status'))
             ->assertOk()
             ->assertSee('PRODUCTION STATUS')
-            ->assertSee('Kode Cust')
+            ->assertSee('Kode Produksi')
             ->assertDontSee('Cust / ET')
-            ->assertSee('Total Lap.')
+            ->assertSee('Total')
             ->assertSee('Product Name')
             ->assertSee('ACTIVE');
     }
@@ -167,8 +167,8 @@ class ProductionStatusTest extends TestCase
         $response->assertOk();
         // L1=15, L2=20, L3=0...L7=0 → Total Lap. = 35
         $content = $response->getContent();
-        // Verify 35 appears as Total Lap. (should appear as standalone number)
-        $this->assertStringContainsString('Total Lap.', $content);
+        // Verify 35 appears as Total (should appear as standalone number)
+        $this->assertStringContainsString('Total', $content);
     }
 
     public function test_total_lap_excludes_oven(): void
@@ -419,7 +419,7 @@ class ProductionStatusTest extends TestCase
         $response->assertOk();
         $content = $response->getContent();
 
-        $this->assertStringContainsString('Kode Cust', $content);
+        $this->assertStringContainsString('Kode Produksi', $content);
     }
 
     public function test_xlsx_headers_contain_total_lap_and_total_rusak(): void
@@ -446,8 +446,12 @@ class ProductionStatusTest extends TestCase
 
         $content = $response->streamedContent();
 
-        // Write streamed content to a temporary file
-        $tempFile = tempnam(sys_get_temp_dir(), 'tmp');
+        // Write streamed content to a temporary file inside workspace
+        $tempDir = storage_path('framework/testing');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0777, true);
+        }
+        $tempFile = $tempDir . '/test_export_' . uniqid() . '.xlsx';
         file_put_contents($tempFile, $content);
 
         // Load with PhpSpreadsheet Reader
@@ -456,10 +460,10 @@ class ProductionStatusTest extends TestCase
         $sheet = $spreadsheet->getActiveSheet();
 
         $this->assertEquals('Lost Wax Production Status', $sheet->getCell('A1')->getValue());
-        $this->assertEquals('Kode Cust', $sheet->getCell('A6')->getValue());
+        $this->assertEquals('Kode Produksi', $sheet->getCell('A6')->getValue());
         $this->assertEquals('Total (pcs)', $sheet->getCell('F6')->getValue());
         $this->assertEquals('Total Rusak (pcs)', $sheet->getCell('G6')->getValue());
-        $this->assertEquals('Status', $sheet->getCell('R6')->getValue());
+        $this->assertEquals('Kecukupan', $sheet->getCell('U6')->getValue());
 
         // Data row assertions
         $this->assertEquals('ET232', $sheet->getCell('A7')->getValue());
@@ -482,7 +486,11 @@ class ProductionStatusTest extends TestCase
         $response->assertOk();
         $content = $response->streamedContent();
 
-        $tempFile = tempnam(sys_get_temp_dir(), 'tmp');
+        $tempDir = storage_path('framework/testing');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0777, true);
+        }
+        $tempFile = $tempDir . '/test_export_' . uniqid() . '.xlsx';
         file_put_contents($tempFile, $content);
 
         $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReader('Xlsx');
@@ -490,7 +498,7 @@ class ProductionStatusTest extends TestCase
         $sheet = $spreadsheet->getActiveSheet();
 
         $headers = [];
-        foreach (range('A', 'R') as $col) {
+        foreach (range('A', 'U') as $col) {
             $headers[] = $sheet->getCell($col.'6')->getValue();
         }
         $this->assertContains('Product Name', $headers);
@@ -1065,7 +1073,11 @@ class ProductionStatusTest extends TestCase
         $this->assertEquals('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $response->headers->get('Content-Type'));
 
         // Save content to parse
-        $tempFile = tempnam(sys_get_temp_dir(), 'tmp');
+        $tempDir = storage_path('framework/testing');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0777, true);
+        }
+        $tempFile = $tempDir . '/test_export_' . uniqid() . '.xlsx';
         file_put_contents($tempFile, $response->streamedContent());
         $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($tempFile);
         $sheet = $spreadsheet->getActiveSheet();
@@ -1101,14 +1113,11 @@ class ProductionStatusTest extends TestCase
         $tree = $this->createTree($woCompleted, 10, '1110826099', 9);
         $tree->update(['current_stage' => 'oven']);
 
-        // 1. ACTIVE tab dropdown options check
-        $response = $this->actingAs($user)->get(route('lost-wax.production-status', ['filter' => 'active']));
-        $response->assertOk();
-
-        $allCodesActive = $response->viewData('allCodes');
-        $allCustActive = $response->viewData('allCustomers');
-        $allPosActive = $response->viewData('allPos');
-        $allAisiActive = $response->viewData('allAisi');
+        // 1. ACTIVE tab dropdown options check via dynamic filter-options endpoint
+        $allCodesActive = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'codes', 'filter' => 'active']))->assertOk()->json('options');
+        $allCustActive = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'customers', 'filter' => 'active']))->assertOk()->json('options');
+        $allPosActive = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'po_numbers', 'filter' => 'active']))->assertOk()->json('options');
+        $allAisiActive = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'aisis', 'filter' => 'active']))->assertOk()->json('options');
 
         $this->assertContains('ET-ACTIVE-1', $allCodesActive);
         $this->assertNotContains('ET-COMP-9', $allCodesActive);
@@ -1120,13 +1129,10 @@ class ProductionStatusTest extends TestCase
         $this->assertNotContains('SUS316', $allAisiActive);
 
         // 2. COMPLETED tab dropdown options check
-        $response = $this->actingAs($user)->get(route('lost-wax.production-status', ['filter' => 'completed']));
-        $response->assertOk();
-
-        $allCodesComp = $response->viewData('allCodes');
-        $allCustComp = $response->viewData('allCustomers');
-        $allPosComp = $response->viewData('allPos');
-        $allAisiComp = $response->viewData('allAisi');
+        $allCodesComp = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'codes', 'filter' => 'completed']))->assertOk()->json('options');
+        $allCustComp = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'customers', 'filter' => 'completed']))->assertOk()->json('options');
+        $allPosComp = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'po_numbers', 'filter' => 'completed']))->assertOk()->json('options');
+        $allAisiComp = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'aisis', 'filter' => 'completed']))->assertOk()->json('options');
 
         $this->assertNotContains('ET-ACTIVE-1', $allCodesComp);
         $this->assertContains('ET-COMP-9', $allCodesComp);
@@ -1138,10 +1144,7 @@ class ProductionStatusTest extends TestCase
         $this->assertContains('SUS316', $allAisiComp);
 
         // 3. ALL tab dropdown options check
-        $response = $this->actingAs($user)->get(route('lost-wax.production-status', ['filter' => 'all']));
-        $response->assertOk();
-
-        $allCodesAll = $response->viewData('allCodes');
+        $allCodesAll = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', ['type' => 'codes', 'filter' => 'all']))->assertOk()->json('options');
         $this->assertContains('ET-ACTIVE-1', $allCodesAll);
         $this->assertContains('ET-COMP-9', $allCodesAll);
 
@@ -1149,12 +1152,11 @@ class ProductionStatusTest extends TestCase
         $woActive2 = $this->createWorkOrder($ref1, ['et_code' => 'ET-ACTIVE-2', 'customer_name' => 'Other Cust', 'po_number' => 'PO-OTHER']);
         $this->createPlan($woActive2);
 
-        $response = $this->actingAs($user)->get(route('lost-wax.production-status', [
+        $allCodesCross = $this->actingAs($user)->getJson(route('lost-wax.production-status.filter-options', [
+            'type' => 'codes',
             'filter' => 'active',
             'customers' => ['Cust Active'],
-        ]));
-        $response->assertOk();
-        $allCodesCross = $response->viewData('allCodes');
+        ]))->assertOk()->json('options');
         $this->assertContains('ET-ACTIVE-1', $allCodesCross);
         $this->assertNotContains('ET-ACTIVE-2', $allCodesCross);
     }
@@ -1174,8 +1176,8 @@ class ProductionStatusTest extends TestCase
         $this->assertStringContainsString('id="prodStatusTable"', $content);
         $this->assertStringContainsString('sticky top-0', $content);
 
-        // Verify all 27 column headers
-        $this->assertStringContainsString('Kode Cust', $content);
+        // Verify all column headers
+        $this->assertStringContainsString('Kode Produksi', $content);
         $this->assertStringContainsString('Product Name', $content);
         $this->assertStringContainsString('AISI', $content);
         $this->assertStringContainsString('PO', $content);
@@ -1742,7 +1744,11 @@ class ProductionStatusTest extends TestCase
         $response->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 
         $content = $response->streamedContent();
-        $tempFile = tempnam(sys_get_temp_dir(), 'tmp');
+        $tempDir = storage_path('framework/testing');
+        if (! is_dir($tempDir)) {
+            mkdir($tempDir, 0777, true);
+        }
+        $tempFile = $tempDir . '/test_export_' . uniqid() . '.xlsx';
         file_put_contents($tempFile, $content);
 
         $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReader('Xlsx');

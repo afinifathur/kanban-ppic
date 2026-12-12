@@ -425,5 +425,47 @@ namespace Tests\Feature\SandCasting {
                 'search' => 'FLANGE',
             ]));
         }
+
+        /**
+         * 10. Test Kode Produksi column (B) always writes TYPE_STRING with @ text format.
+         */
+        public function test_export_preserves_scientific_notation_and_leading_zero_codes_as_string(): void
+        {
+            $codes = ['268E56', '268E172', '00123', 'AB-268E99', 'SPK-NORMAL-01'];
+            foreach ($codes as $code) {
+                $this->createPlanWithChain(['code' => $code]);
+            }
+
+            $res = $this->actingAs($this->plannerUser)->get(route('sand-casting.production-status.export', [
+                'filter' => 'all',
+            ]));
+            $res->assertStatus(200);
+
+            $spreadsheet = $this->loadSpreadsheetFromResponse($res);
+            $sheet = $spreadsheet->getActiveSheet();
+
+            $highestRow = $sheet->getHighestRow();
+            $this->assertSame(count($codes), $highestRow - 6);
+
+            $exportedCodes = [];
+            for ($r = 7; $r <= $highestRow; $r++) {
+                $cellB = $sheet->getCell('B'.$r);
+                $this->assertSame(
+                    \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING,
+                    $cellB->getDataType(),
+                    "Row {$r} column B must be TYPE_STRING"
+                );
+                $this->assertSame(
+                    \PhpOffice\PhpSpreadsheet\Style\NumberFormat::FORMAT_TEXT,
+                    $sheet->getStyle('B'.$r)->getNumberFormat()->getFormatCode(),
+                    "Row {$r} column B must have @ text format"
+                );
+                $exportedCodes[] = $cellB->getValue();
+            }
+
+            sort($codes);
+            sort($exportedCodes);
+            $this->assertSame($codes, $exportedCodes);
+        }
     }
 }

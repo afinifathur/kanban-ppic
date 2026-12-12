@@ -7,12 +7,14 @@ use App\Models\LostWaxPrintOrderLine;
 use App\Models\LostWaxScanEvent;
 use App\Models\LostWaxTree;
 use App\Models\LostWaxWorkOrder;
-use App\Models\ProductionPlan;
+use App\Services\LostWax\ProductionStatusQueryService;
 use Illuminate\Http\Request;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class ProductionStatusController extends Controller
@@ -32,54 +34,68 @@ class ProductionStatusController extends Controller
         $search = trim($request->input('search', ''));
         $filter = $request->input('filter', 'active');
 
-        // Capture array filters, supporting both new array inputs and fallback legacy singular strings
         $codes = $this->parseFilterInput($request->input('codes') ?? $request->input('code'));
         $customers = $this->parseFilterInput($request->input('customers') ?? $request->input('customer'));
         $po_numbers = $this->parseFilterInput($request->input('po_numbers') ?? $request->input('po_number'));
         $aisis = $this->parseFilterInput($request->input('aisis') ?? $request->input('aisi'));
 
-        // Fetch all rows filtered by the category inputs but with 'all' status to calculate tab counts in memory
-        $allRows = $this->getAggregatedRows($search, 'all', $codes, $customers, $po_numbers, $aisis);
+        $printAll = $request->boolean('print_all');
+        $perPage = $printAll
+            ? 0
+            : min(100, max(10, $request->integer('per_page', 50)));
+        $page = max(1, $request->integer('page', 1));
 
-        $activeCount = 0;
-        $completedCount = 0;
-        foreach ($allRows as $r) {
-            if ($r['status'] === 'ACTIVE') {
-                $activeCount++;
-            } elseif (self::isCompletedStatus((string) ($r['status'] ?? ''))) {
-                $completedCount++;
-            }
-        }
-        $totalCount = count($allRows);
+        $pageData = app(ProductionStatusQueryService::class)->getPaginatedPageData(
+            $search,
+            $filter,
+            $codes,
+            $customers,
+            $po_numbers,
+            $aisis,
+            $perPage,
+            $page,
+            $request->url(),
+            $request->except('page'),
+            false
+        );
 
-        // Filter the rows for the selected mode in-memory
-        if ($filter === 'active') {
-            $rows = array_values(array_filter($allRows, fn ($r) => $r['status'] === 'ACTIVE'));
-        } elseif ($filter === 'completed') {
-            $rows = array_values(array_filter($allRows, fn ($r) => self::isCompletedStatus((string) ($r['status'] ?? ''))));
-        } else {
-            $rows = $allRows;
-        }
-
-        // Derive options for each dimension in-memory from the already loaded collection to prevent N+1 queries, respecting current tab status
-        if ($filter === 'all') {
-            $optionsRows = $allRows;
-        } elseif ($filter === 'completed') {
-            $optionsRows = array_values(array_filter($allRows, fn ($r) => self::isCompletedStatus((string) ($r['status'] ?? ''))));
-        } else {
-            $optionsRows = array_values(array_filter($allRows, fn ($r) => $r['status'] === strtoupper($filter)));
-        }
-
-        $allCodes = collect($optionsRows)->pluck('code')->merge($codes)->unique()->filter(fn ($val) => $val !== '' && $val !== null && $val !== '-')->sort()->values()->toArray();
-        $allCustomers = collect($optionsRows)->pluck('customer')->merge($customers)->unique()->filter(fn ($val) => $val !== '' && $val !== null && $val !== '-')->sort()->values()->toArray();
-        $allPos = collect($optionsRows)->pluck('po_number')->merge($po_numbers)->unique()->filter(fn ($val) => $val !== '' && $val !== null && $val !== '-')->sort()->values()->toArray();
-        $allAisi = collect($optionsRows)->pluck('aisi')->merge($aisis)->unique()->filter(fn ($val) => $val !== '' && $val !== null && $val !== '-')->sort()->values()->toArray();
-
-        return view('lost-wax.production-status.index', compact(
-            'rows', 'search', 'filter', 'codes', 'customers', 'po_numbers', 'aisis',
-            'allCodes', 'allCustomers', 'allPos', 'allAisi',
-            'activeCount', 'completedCount', 'totalCount'
+        return view('lost-wax.production-status.index', array_merge(
+            $pageData,
+            compact('search', 'filter', 'codes', 'customers', 'po_numbers', 'aisis', 'printAll', 'perPage')
         ));
+    }
+
+    public function filterOptions(Request $request)
+    {
+        $this->authorizeAccess($request);
+
+        $type = (string) $request->input('type', '');
+        if (! in_array($type, ['codes', 'customers', 'po_numbers', 'aisis'], true)) {
+            return response()->json(['message' => 'Tipe filter tidak valid.'], 422);
+        }
+
+        $term = trim((string) $request->input('term', ''));
+        $search = trim((string) $request->input('search', ''));
+        $filter = (string) $request->input('filter', 'active');
+        $codes = $this->parseFilterInput($request->input('codes') ?? $request->input('code'));
+        $customers = $this->parseFilterInput($request->input('customers') ?? $request->input('customer'));
+        $po_numbers = $this->parseFilterInput($request->input('po_numbers') ?? $request->input('po_number'));
+        $aisis = $this->parseFilterInput($request->input('aisis') ?? $request->input('aisi'));
+        $limit = min(100, max(10, $request->integer('limit', 100)));
+
+        $options = app(ProductionStatusQueryService::class)->getFilterOptions(
+            $type,
+            $term,
+            $search,
+            $filter,
+            $codes,
+            $customers,
+            $po_numbers,
+            $aisis,
+            $limit
+        );
+
+        return response()->json(['options' => $options]);
     }
 
     public static function isCompletedStatus(string $status): bool
@@ -246,7 +262,7 @@ class ProductionStatusController extends Controller
         $po_numbers = $this->parseFilterInput($request->input('po_numbers') ?? $request->input('po_number'));
         $aisis = $this->parseFilterInput($request->input('aisis') ?? $request->input('aisi'));
 
-        $rows = $this->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis);
+        $rows = app(ProductionStatusQueryService::class)->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis);
 
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
@@ -331,7 +347,7 @@ class ProductionStatusController extends Controller
         $currentRow = $startRow;
 
         foreach ($rows as $row) {
-            $sheet->setCellValue('A'.$currentRow, $row['code']);
+            $sheet->setCellValueExplicit('A'.$currentRow, (string) ($row['code'] ?? ''), DataType::TYPE_STRING);
             $sheet->setCellValue('B'.$currentRow, $row['product_name']);
             $sheet->setCellValue('C'.$currentRow, $row['aisi']);
             $sheet->setCellValue('D'.$currentRow, $row['po_quantity'] !== null && $row['po_quantity'] > 0 ? $row['po_quantity'] : '-');
@@ -370,6 +386,9 @@ class ProductionStatusController extends Controller
         $lastRow = $currentRow - 1;
 
         if ($lastRow >= $startRow) {
+            // Force Text format on Kode Produksi column to prevent scientific notation (e.g. 268E56)
+            $sheet->getStyle('A'.$startRow.':A'.$lastRow)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+
             // Number formatting for numeric columns (D to T)
             $sheet->getStyle('D'.$startRow.':T'.$lastRow)->getNumberFormat()->setFormatCode('#,##0;(#,##0);"-"');
 
@@ -411,665 +430,7 @@ class ProductionStatusController extends Controller
 
     private function getAggregatedRows(string $search = '', string $filter = 'all', array $codes = [], array $customers = [], array $po_numbers = [], array $aisis = []): array
     {
-        // 1. Fetch Legacy Work Orders (Eager load itemReference, plans, wipEntries, trees.defects, trees.scanEvents, trees.activeCastingResultTree.castingResult & withCount('trees') to prevent N+1)
-        $woQuery = LostWaxWorkOrder::with([
-            'itemReference',
-            'plans',
-            'wipEntries',
-            'trees.defects',
-            'trees.scanEvents' => function ($q) {
-                $q->where('stage', 'siap_cor')
-                    ->where('result', 'success')
-                    ->whereDoesntHave('void')
-                    ->orderByDesc('scanned_at')
-                    ->orderByDesc('id');
-            },
-            'trees.activeCastingResultTree.castingResult',
-            'trees.activeHistoricalCutoffTree',
-        ])->withCount('trees');
-        if ($search !== '') {
-            $woQuery->where(function ($q) use ($search) {
-                $q->where('et_code', 'like', "%{$search}%")
-                    ->orWhere('po_number', 'like', "%{$search}%")
-                    ->orWhere('customer_name', 'like', "%{$search}%")
-                    ->orWhereHas('itemReference', function ($q2) use ($search) {
-                        $q2->where('item_code_snapshot', 'like', "%{$search}%")
-                            ->orWhere('item_name_snapshot', 'like', "%{$search}%");
-                    });
-            });
-        }
-        if (! empty($codes)) {
-            $woQuery->whereIn('et_code', $codes);
-        }
-        if (! empty($customers)) {
-            $woQuery->whereIn('customer_name', $customers);
-        }
-        if (! empty($po_numbers)) {
-            $woQuery->whereIn('po_number', $po_numbers);
-        }
-        if (! empty($aisis)) {
-            $woQuery->whereHas('itemReference', function ($q) use ($aisis) {
-                $q->whereIn('aisi_snapshot', $aisis);
-            });
-        }
-
-        // Apply RBAC Product Scope
-        $scope = auth()->user()?->product_scope;
-        if (auth()->user()?->hasRole('ppic') && $scope) {
-            if ($scope === 'FLANGE_STAINLESS') {
-                $woQuery->whereIn('family_code', ['3', '4']);
-            } elseif ($scope === 'FLANGE_BESI') {
-                $woQuery->whereIn('family_code', ['6']);
-            } elseif ($scope === 'FITTING_STAINLESS') {
-                $woQuery->whereIn('family_code', ['1', '2']);
-            } else {
-                $woQuery->whereRaw('1=0');
-            }
-        }
-
-        $legacyWos = $woQuery->orderBy('et_code')->get();
-
-        $rows = [];
-
-        foreach ($legacyWos as $wo) {
-            $scheduledQty = (int) $wo->planned_quantity;
-            $cetak_good = (int) $wo->moulding_output_quantity;
-            $cetak_defect = ($cetak_good > 0) ? max(0, $scheduledQty - $cetak_good) : 0;
-            $assembly_output = (int) $wo->assembly_output_quantity;
-
-            // Total Gross trees ever generated (including cancelled and unknown status)
-            $allTreesEverGeneratedGross = (int) $wo->trees->sum('quantity');
-            $remainingUnallocated = max(0, $assembly_output - $allTreesEverGeneratedGross);
-
-            $stageMap = [
-                'sebelum_scan' => 0,
-                'layer_1' => 0,
-                'layer_2' => 0,
-                'layer_3' => 0,
-                'layer_4' => 0,
-                'layer_5' => 0,
-                'layer_6' => 0,
-                'layer_7' => 0,
-                'oven' => 0,
-                'siap_cor' => 0,
-                'cor' => 0,
-            ];
-
-            $stageDefectMap = [
-                'assembly' => 0,
-                'layer_1' => 0,
-                'layer_2' => 0,
-                'layer_3' => 0,
-                'layer_4' => 0,
-                'layer_5' => 0,
-                'layer_6' => 0,
-                'layer_7' => 0,
-                'oven' => 0,
-            ];
-
-            $treeDefectTotal = 0;
-            $rOvenPreSiapCor = 0;
-            $rOvenPostSiapCor = 0;
-            $siapCorHistoricalQty = 0;
-            $siapCorScannedQty = 0;
-            $hasScannedSnapshot = false;
-            $cutoffQty = 0;
-            $unknownStageQty = 0;
-            $unknownStatusQty = 0;
-            $hasAnomaly = false;
-            $anomalyMessages = [];
-            $activeTreeCount = 0;
-
-            foreach ($wo->trees as $tree) {
-                $rawStatus = trim((string) ($tree->status ?? 'generated'));
-                $statusLower = strtolower($rawStatus);
-
-                if ($statusLower === 'cancelled') {
-                    // Tree cancelled: excluded from active floor buckets and its defect is excluded from totals.
-                    // Its gross quantity is already counted in $allTreesEverGeneratedGross.
-                    continue;
-                }
-
-                $activeDefects = $tree->defects->whereNull('voided_at');
-
-                $isCutoff = ($statusLower === 'historical_cutoff' || $tree->activeHistoricalCutoffTree !== null);
-                if ($isCutoff) {
-                    $activeTreeCount++;
-                    $usableQty = (int) $tree->usable_quantity;
-                    $cutoffQty += $usableQty;
-
-                    // Sum active (non-void) defects across cutoff trees for Tot Rsk
-                    foreach ($activeDefects as $d) {
-                        $defectQty = (int) $d->defect_qty;
-                        $treeDefectTotal += $defectQty;
-                        if (isset($stageDefectMap[$d->stage])) {
-                            $stageDefectMap[$d->stage] += $defectQty;
-                        }
-                        if ($d->stage === 'oven') {
-                            if (($d->defect_context ?? \App\Models\LostWaxTreeDefect::CONTEXT_PRE_SIAP_COR) === \App\Models\LostWaxTreeDefect::CONTEXT_POST_SIAP_COR) {
-                                $rOvenPostSiapCor += $defectQty;
-                            } else {
-                                $rOvenPreSiapCor += $defectQty;
-                            }
-                        }
-                    }
-
-                    continue;
-                }
-
-                // Sum active (non-void) defects across non-cancelled trees (generated and unknown status) for Tot Rsk
-                foreach ($activeDefects as $d) {
-                    $defectQty = (int) $d->defect_qty;
-                    $treeDefectTotal += $defectQty;
-                    if (isset($stageDefectMap[$d->stage])) {
-                        $stageDefectMap[$d->stage] += $defectQty;
-                    }
-                    if ($d->stage === 'oven') {
-                        if (($d->defect_context ?? \App\Models\LostWaxTreeDefect::CONTEXT_PRE_SIAP_COR) === \App\Models\LostWaxTreeDefect::CONTEXT_POST_SIAP_COR) {
-                            $rOvenPostSiapCor += $defectQty;
-                        } else {
-                            $rOvenPreSiapCor += $defectQty;
-                        }
-                    }
-                }
-
-                $validActiveStatuses = ['generated', 'in_coating', 'ready_for_coating', 'in_dewaxing', 'active', 'in_process', 'completed'];
-                if (! in_array($statusLower, $validActiveStatuses, true)) {
-                    // Unknown status anomaly!
-                    $hasAnomaly = true;
-                    $unknownStatusQty += (int) $tree->usable_quantity;
-                    $anomalyMessages[] = "Pohon {$tree->barcode}: Status '{$rawStatus}'";
-                    \Illuminate\Support\Facades\Log::error("Legacy Work Order {$wo->et_code} has tree {$tree->barcode} with unknown status '{$rawStatus}'.");
-
-                    continue;
-                }
-
-                // Tree is active (generated)
-                $activeTreeCount++;
-                $usableQty = (int) $tree->usable_quantity;
-
-                // Track historical Siap Cor qty & original scan snapshot for trees with an active siap_cor scan
-                $activeSiapCorEvent = $tree->scanEvents
-                    ->where('stage', 'siap_cor')
-                    ->where('result', 'success')
-                    ->first();
-                if ($activeSiapCorEvent) {
-                    $siapCorHistoricalQty += (int) $tree->siap_cor_historical_quantity;
-                    if ($activeSiapCorEvent->scanned_qty !== null) {
-                        $siapCorScannedQty += (int) $activeSiapCorEvent->scanned_qty;
-                        $hasScannedSnapshot = true;
-                    }
-                }
-
-                $hasActiveCor = $tree->activeCastingResultTree !== null
-                    && $tree->activeCastingResultTree->castingResult?->status === 'COMPLETED';
-
-                $rawStage = $tree->current_stage;
-
-                if ($hasActiveCor) {
-                    $stageMap['cor'] += (int) ($tree->activeCastingResultTree->quantity_pcs ?? $usableQty);
-                } elseif ($rawStage === 'siap_cor') {
-                    $stageMap['siap_cor'] += $usableQty;
-                } elseif ($rawStage === 'oven') {
-                    $stageMap['oven'] += $usableQty;
-                } elseif (is_string($rawStage) && in_array($rawStage, ['layer_1', 'layer_2', 'layer_3', 'layer_4', 'layer_5', 'layer_6', 'layer_7'])) {
-                    $stageMap[$rawStage] += $usableQty;
-                } elseif ($rawStage === null || $rawStage === '' || $rawStage === 'sebelum_scan') {
-                    $stageMap['sebelum_scan'] += $usableQty;
-                } else {
-                    // Unknown stage anomaly!
-                    $hasAnomaly = true;
-                    $unknownStageQty += $usableQty;
-                    $anomalyMessages[] = "Pohon {$tree->barcode}: Stage '{$rawStage}'";
-                    \Illuminate\Support\Facades\Log::warning("Legacy Work Order {$wo->et_code} has tree {$tree->barcode} with unknown stage '{$rawStage}'.");
-                }
-            }
-
-            $layerQtys = [];
-            $layerDefects = [];
-            for ($i = 1; $i <= 7; $i++) {
-                $layerQtys["layer_{$i}"] = $stageMap["layer_{$i}"];
-                $layerDefects["layer_{$i}"] = $stageDefectMap["layer_{$i}"];
-            }
-
-            $ovenQty = $stageMap['oven'];
-            $siapCorQty = $stageMap['siap_cor'];
-            $corQty = $stageMap['cor'];
-            $ovenDefect = $stageDefectMap['oven'];
-            $assemblyDefect = $stageDefectMap['assembly'];
-            $totalLap = array_sum($layerQtys);
-
-            // CTK = Moulding Output - Assembly Output, minimum nol.
-            $ctk_display = max(0, $cetak_good - $assembly_output);
-            $r_ctk_display = $cetak_defect;
-
-            // RGKI = Remaining Unallocated + Sebelum Scan.
-            $before_scan_qty = $stageMap['sebelum_scan'];
-            $rgki_display = $remainingUnallocated + $before_scan_qty;
-            $r_rgki_display = $assemblyDefect;
-
-            // Total = Net Good Distributed = CTK + RGKI + Layer 1-7 + Oven + Siap Cor + Cor + Cutoff Qty
-            // Tot Rsk = Cetak Defect + seluruh Tree Defect
-            $wipBeforeCor = $ctk_display + $rgki_display + $totalLap + $ovenQty + $siapCorQty + $unknownStageQty + $unknownStatusQty;
-            $totalDistributed = $wipBeforeCor + $corQty + $cutoffQty;
-            $overallDefect = $cetak_defect + $treeDefectTotal;
-
-            $isWipEmpty = ($wipBeforeCor <= 0.000001);
-            $hasCorOutput = ($corQty > 0.000001);
-            $hasCutoffOutput = ($cutoffQty > 0.000001);
-            $hasNoAnomalies = ($unknownStageQty <= 0 && $unknownStatusQty <= 0);
-
-            if (strtolower((string) $wo->status) === 'closed') {
-                $prodStatus = 'CLOSED (MANUAL)';
-            } elseif ($hasCutoffOutput && $isWipEmpty && $hasNoAnomalies) {
-                $prodStatus = 'COMPLETED (HISTORICAL CUTOFF)';
-            } elseif ($hasCorOutput && ! $hasCutoffOutput && $isWipEmpty && $hasNoAnomalies) {
-                $prodStatus = 'COMPLETED (COR VERIFIED)';
-            } else {
-                $prodStatus = 'ACTIVE';
-            }
-
-            $legacyPo = $wo->po_quantity !== null ? (int) $wo->po_quantity : null;
-            $legacyPlan = (int) ($wo->moulding_output_quantity ?: ($wo->planned_quantity ?: $wo->po_quantity));
-            if ($legacyPo !== null && $totalDistributed < $legacyPo) {
-                $legacyQualityStatus = 'KURANG';
-            } elseif ($totalDistributed > $legacyPlan) {
-                $legacyQualityStatus = 'NORMAL';
-            } else {
-                $legacyQualityStatus = 'WATCH';
-            }
-
-            $rows[] = [
-                'source_type' => 'legacy_work_order',
-                'source_id' => $wo->id,
-                'code' => $wo->et_code,
-                'production_plan' => '-',
-                'customer' => $wo->customer_name ?? '-',
-                'po_number' => $wo->po_number ?? '-',
-                'product_name' => optional($wo->itemReference)->item_name_snapshot ?? '-',
-                'aisi' => optional($wo->itemReference)->aisi_snapshot ?? '-',
-                'size' => '-',
-                'po_quantity' => $legacyPo,
-                'planned_qty' => $legacyPlan,
-                'scheduled_qty' => $scheduledQty,
-                'actual_good' => $cetak_good,
-                'actual_defect' => $cetak_defect,
-                'assembly_qty' => $allTreesEverGeneratedGross,
-                'before_scan_qty' => $before_scan_qty,
-                'ctk_display' => $ctk_display,
-                'r_ctk_display' => $r_ctk_display,
-                'rgki_display' => $rgki_display,
-                'r_rgki_display' => $r_rgki_display,
-                'overall_defect' => $overallDefect,
-                'total_lap' => $totalDistributed,
-                'total_distributed' => $totalDistributed,
-                'tree_count' => $activeTreeCount,
-                'layer_1' => $layerQtys['layer_1'],
-                'r_layer_1' => $layerDefects['layer_1'],
-                'layer_2' => $layerQtys['layer_2'],
-                'r_layer_2' => $layerDefects['layer_2'],
-                'layer_3' => $layerQtys['layer_3'],
-                'r_layer_3' => $layerDefects['layer_3'],
-                'layer_4' => $layerQtys['layer_4'],
-                'r_layer_4' => $layerDefects['layer_4'],
-                'layer_5' => $layerQtys['layer_5'],
-                'r_layer_5' => $layerDefects['layer_5'],
-                'layer_6' => $layerQtys['layer_6'],
-                'r_layer_6' => $layerDefects['layer_6'],
-                'layer_7' => $layerQtys['layer_7'],
-                'r_layer_7' => $layerDefects['layer_7'],
-                'oven_qty' => $ovenQty,
-                'r_oven' => $ovenDefect,
-                'r_oven_pre_siap_cor' => $rOvenPreSiapCor,
-                'r_oven_post_siap_cor' => $rOvenPostSiapCor,
-                'siap_cor_qty' => $siapCorQty,
-                'siap_cor_active_qty' => $siapCorQty,
-                'siap_cor_historical_qty' => $siapCorHistoricalQty,
-                'siap_cor_scanned_qty' => $hasScannedSnapshot ? $siapCorScannedQty : null,
-                'cor_qty' => $corQty,
-                'cutoff_qty' => $cutoffQty,
-                'wip_before_cor' => $wipBeforeCor,
-                'status' => $prodStatus,
-                'prod_status' => $prodStatus,
-                'quality_status' => $legacyQualityStatus,
-                'has_anomaly' => $hasAnomaly,
-                'anomaly_message' => implode('; ', $anomalyMessages),
-                'unknown_stage_qty' => $unknownStageQty,
-                'unknown_status_qty' => $unknownStatusQty,
-            ];
-        }
-
-        // 2. Fetch Production Plans with print order lines (New Flow)
-        $siapCorScanFilter = function ($q) {
-            $q->where('stage', 'siap_cor')
-                ->where('result', 'success')
-                ->whereDoesntHave('void')
-                ->orderByDesc('scanned_at')
-                ->orderByDesc('id');
-        };
-
-        $planQuery = ProductionPlan::with([
-            'printOrderLines.printOrder',
-            'printOrderLines.executions',
-            'printOrderLines.trees.defects',
-            'printOrderLines.trees.scanEvents' => $siapCorScanFilter,
-            'printOrderLines.trees.activeCastingResultTree.castingResult',
-            'printOrderLines.trees.activeHistoricalCutoffTree',
-            'printOrderLines.treeAllocations.tree.defects',
-            'printOrderLines.treeAllocations.tree.scanEvents' => $siapCorScanFilter,
-            'printOrderLines.treeAllocations.tree.activeCastingResultTree.castingResult',
-            'printOrderLines.treeAllocations.tree.activeHistoricalCutoffTree',
-        ])->whereHas('printOrderLines.printOrder', function ($q) {
-            $q->where('status', '!=', 'CANCELLED');
-        });
-
-        if ($search !== '') {
-            $planQuery->where(function ($q) use ($search) {
-                $q->where('code', 'like', "%{$search}%")
-                    ->orWhere('po_number', 'like', "%{$search}%")
-                    ->orWhere('customer', 'like', "%{$search}%")
-                    ->orWhere('item_name', 'like', "%{$search}%")
-                    ->orWhereHas('printOrderLines.printOrder', function ($q2) use ($search) {
-                        $q2->where('print_order_number', 'like', "%{$search}%");
-                    });
-            });
-        }
-        if (! empty($codes)) {
-            $planQuery->whereIn('code', $codes);
-        }
-        if (! empty($customers)) {
-            $planQuery->whereIn('customer', $customers);
-        }
-        if (! empty($po_numbers)) {
-            $planQuery->whereIn('po_number', $po_numbers);
-        }
-        if (! empty($aisis)) {
-            $planQuery->whereIn('aisi', $aisis);
-        }
-
-        // Apply RBAC Product Scope
-        if (auth()->user()->hasRole('ppic') && $scope) {
-            $planQuery->where('product_scope', $scope);
-        }
-
-        $plans = $planQuery->get();
-        $qualityService = app(\App\Services\LostWaxQualityService::class);
-
-        foreach ($plans as $plan) {
-            $breakdown = $qualityService->getProductionPlanQuantityBreakdown($plan);
-            $lines = $plan->printOrderLines->filter(fn ($l) => ! $l->printOrder || $l->printOrder->status !== 'CANCELLED');
-
-            if ($lines->isEmpty()) {
-                continue;
-            }
-
-            $allTrees = collect();
-            foreach ($lines as $line) {
-                foreach ($line->trees as $t) {
-                    if ($t->status !== 'cancelled') {
-                        $allTrees->put($t->id, $t);
-                    }
-                }
-                foreach ($line->treeAllocations as $alloc) {
-                    if ($alloc->tree && $alloc->tree->status !== 'cancelled') {
-                        $allTrees->put($alloc->tree->id, $alloc->tree);
-                    }
-                }
-            }
-            $activeTrees = $allTrees->values();
-
-            $stageMap = [
-                'sebelum_scan' => 0,
-                'layer_1' => 0,
-                'layer_2' => 0,
-                'layer_3' => 0,
-                'layer_4' => 0,
-                'layer_5' => 0,
-                'layer_6' => 0,
-                'layer_7' => 0,
-                'oven' => 0,
-                'siap_cor' => 0,
-                'cor' => 0,
-            ];
-
-            $stageDefectMap = [
-                'assembly' => 0,
-                'layer_1' => 0,
-                'layer_2' => 0,
-                'layer_3' => 0,
-                'layer_4' => 0,
-                'layer_5' => 0,
-                'layer_6' => 0,
-                'layer_7' => 0,
-                'oven' => 0,
-            ];
-
-            $rOvenPreSiapCor = 0;
-            $rOvenPostSiapCor = 0;
-            $siapCorHistoricalQty = 0;
-            $siapCorScannedQty = 0;
-            $hasScannedSnapshot = false;
-            $cutoffQty = 0;
-            $unknownStageQty = 0;
-            $unknownStatusQty = 0;
-            $hasAnomaly = false;
-            $anomalyMessages = [];
-
-            foreach ($activeTrees as $tree) {
-                $rawStatus = trim((string) ($tree->status ?? 'generated'));
-                $statusLower = strtolower($rawStatus);
-
-                if ($statusLower === 'cancelled') {
-                    continue;
-                }
-
-                $activeDefects = $tree->defects->whereNull('voided_at');
-
-                $isCutoff = ($statusLower === 'historical_cutoff' || $tree->activeHistoricalCutoffTree !== null);
-
-                if ($isCutoff) {
-                    $cutoffQty += (int) $tree->usable_quantity;
-
-                    foreach ($activeDefects as $d) {
-                        $defectQty = (int) $d->defect_qty;
-                        if (isset($stageDefectMap[$d->stage])) {
-                            $stageDefectMap[$d->stage] += $defectQty;
-                        }
-                        if ($d->stage === 'oven') {
-                            if (($d->defect_context ?? \App\Models\LostWaxTreeDefect::CONTEXT_PRE_SIAP_COR) === \App\Models\LostWaxTreeDefect::CONTEXT_POST_SIAP_COR) {
-                                $rOvenPostSiapCor += $defectQty;
-                            } else {
-                                $rOvenPreSiapCor += $defectQty;
-                            }
-                        }
-                    }
-
-                    continue;
-                }
-
-                // Sum active (non-void) defects across non-cancelled trees for stageDefectMap
-                foreach ($activeDefects as $d) {
-                    $defectQty = (int) $d->defect_qty;
-                    if (isset($stageDefectMap[$d->stage])) {
-                        $stageDefectMap[$d->stage] += $defectQty;
-                    }
-                    if ($d->stage === 'oven') {
-                        if (($d->defect_context ?? \App\Models\LostWaxTreeDefect::CONTEXT_PRE_SIAP_COR) === \App\Models\LostWaxTreeDefect::CONTEXT_POST_SIAP_COR) {
-                            $rOvenPostSiapCor += $defectQty;
-                        } else {
-                            $rOvenPreSiapCor += $defectQty;
-                        }
-                    }
-                }
-
-                $validActiveStatuses = ['generated', 'in_coating', 'ready_for_coating', 'in_dewaxing', 'active', 'in_process', 'completed'];
-                if (! in_array($statusLower, $validActiveStatuses, true)) {
-                    // Unknown status anomaly!
-                    $hasAnomaly = true;
-                    $unknownStatusQty += (int) $tree->usable_quantity;
-                    $anomalyMessages[] = "Pohon {$tree->barcode}: Status '{$rawStatus}'";
-                    \Illuminate\Support\Facades\Log::error("Production Plan {$plan->code} has tree {$tree->barcode} with unknown status '{$rawStatus}'.");
-
-                    continue;
-                }
-
-                $usableQty = (int) $tree->usable_quantity;
-
-                // Track historical Siap Cor qty & original scan snapshot for trees with an active siap_cor scan
-                $activeSiapCorEvent = $tree->scanEvents
-                    ->where('stage', 'siap_cor')
-                    ->where('result', 'success')
-                    ->first();
-                if ($activeSiapCorEvent) {
-                    $siapCorHistoricalQty += (int) $tree->siap_cor_historical_quantity;
-                    if ($activeSiapCorEvent->scanned_qty !== null) {
-                        $siapCorScannedQty += (int) $activeSiapCorEvent->scanned_qty;
-                        $hasScannedSnapshot = true;
-                    }
-                }
-
-                $hasActiveCor = $tree->activeCastingResultTree !== null
-                    && $tree->activeCastingResultTree->castingResult?->status === 'COMPLETED';
-
-                $rawStage = $tree->current_stage;
-
-                if ($hasActiveCor) {
-                    $stageMap['cor'] += (int) ($tree->activeCastingResultTree->quantity_pcs ?? $usableQty);
-                } elseif ($rawStage === 'siap_cor') {
-                    $stageMap['siap_cor'] += $usableQty;
-                } elseif ($rawStage === 'oven') {
-                    $stageMap['oven'] += $usableQty;
-                } elseif (is_string($rawStage) && in_array($rawStage, ['layer_1', 'layer_2', 'layer_3', 'layer_4', 'layer_5', 'layer_6', 'layer_7'], true)) {
-                    $stageMap[$rawStage] += $usableQty;
-                } elseif ($rawStage === null || $rawStage === '' || $rawStage === 'sebelum_scan') {
-                    $stageMap['sebelum_scan'] += $usableQty;
-                } else {
-                    // Unknown stage anomaly!
-                    $hasAnomaly = true;
-                    $unknownStageQty += $usableQty;
-                    $anomalyMessages[] = "Pohon {$tree->barcode}: Stage '{$rawStage}'";
-                    \Illuminate\Support\Facades\Log::warning("Production Plan {$plan->code} has tree {$tree->barcode} with unknown stage '{$rawStage}'.");
-                }
-            }
-
-            $layerQtys = [];
-            $layerDefects = [];
-            for ($i = 1; $i <= 7; $i++) {
-                $layerQtys["layer_{$i}"] = $stageMap["layer_{$i}"] ?? 0;
-                $layerDefects["layer_{$i}"] = $stageDefectMap["layer_{$i}"] ?? 0;
-            }
-
-            $ovenQty = $stageMap['oven'] ?? 0;
-            $siapCorQty = $stageMap['siap_cor'] ?? 0;
-            $corQty = $stageMap['cor'] ?? 0;
-            $ovenDefect = $stageDefectMap['oven'] ?? 0;
-            $assemblyDefect = $stageDefectMap['assembly'] ?? 0;
-            $totalLap = array_sum($layerQtys);
-
-            $qScheduled = $breakdown['q_scheduled'];
-            $qPrintGood = $breakdown['q_print_good'];
-            $qPrintDefect = $breakdown['q_print_defect'];
-            $qStandby = $breakdown['q_standby'];
-            $qTreeDefect = $breakdown['q_tree_defect'];
-            $qWipNet = $breakdown['q_wip_net'];
-            $qFinalUsable = $breakdown['q_final_usable'];
-            $qUsable = $breakdown['q_usable'];
-            $qualityStatus = $breakdown['status'];
-
-            $wipBeforeCor = $qStandby + ($stageMap['sebelum_scan'] ?? 0) + $totalLap + $ovenQty + $siapCorQty + $unknownStageQty + $unknownStatusQty;
-            $totalDistributed = $wipBeforeCor + $corQty + $cutoffQty;
-
-            $isWipEmpty = ($wipBeforeCor <= 0.000001);
-            $hasCorOutput = ($corQty > 0.000001);
-            $hasCutoffOutput = ($cutoffQty > 0.000001);
-            $hasNoAnomalies = ($unknownStageQty <= 0 && $unknownStatusQty <= 0);
-
-            if ((bool) ($plan->is_closed ?? false)) {
-                $prodStatus = 'CLOSED (MANUAL)';
-            } elseif ($hasCutoffOutput && $isWipEmpty && $hasNoAnomalies) {
-                $prodStatus = 'COMPLETED (HISTORICAL CUTOFF)';
-            } elseif ($hasCorOutput && ! $hasCutoffOutput && $isWipEmpty && $hasNoAnomalies) {
-                $prodStatus = 'COMPLETED (COR VERIFIED)';
-            } else {
-                $prodStatus = 'ACTIVE';
-            }
-
-            $firstLine = $lines->first();
-
-            $rows[] = [
-                'source_type' => 'print_order_line',
-                'source_id' => $firstLine ? $firstLine->id : null,
-                'code' => $plan->code,
-                'production_plan' => $plan->code,
-                'customer' => $plan->customer ?? '-',
-                'po_number' => $plan->po_number ?? '-',
-                'product_name' => $plan->item_name ?? '-',
-                'aisi' => $plan->aisi ?? '-',
-                'size' => $plan->size ?? '-',
-                'po_quantity' => $plan->po_quantity,
-                'planned_qty' => $plan->qty_planned,
-                'scheduled_qty' => $qScheduled,
-                'actual_good' => $qPrintGood,
-                'actual_defect' => $qPrintDefect,
-                'assembly_qty' => $breakdown['q_active_trees_gross'],
-                'before_scan_qty' => $stageMap['sebelum_scan'],
-                'ctk_display' => $qStandby,
-                'r_ctk_display' => $qPrintDefect,
-                'rgki_display' => $stageMap['sebelum_scan'],
-                'r_rgki_display' => $assemblyDefect,
-                'overall_defect' => $qPrintDefect + $qTreeDefect,
-                'total_lap' => $totalDistributed,
-                'total_distributed' => $totalDistributed,
-                'tree_count' => $activeTrees->count(),
-                'layer_1' => $layerQtys['layer_1'],
-                'r_layer_1' => $layerDefects['layer_1'],
-                'layer_2' => $layerQtys['layer_2'],
-                'r_layer_2' => $layerDefects['layer_2'],
-                'layer_3' => $layerQtys['layer_3'],
-                'r_layer_3' => $layerDefects['layer_3'],
-                'layer_4' => $layerQtys['layer_4'],
-                'r_layer_4' => $layerDefects['layer_4'],
-                'layer_5' => $layerQtys['layer_5'],
-                'r_layer_5' => $layerDefects['layer_5'],
-                'layer_6' => $layerQtys['layer_6'],
-                'r_layer_6' => $layerDefects['layer_6'],
-                'layer_7' => $layerQtys['layer_7'],
-                'r_layer_7' => $layerDefects['layer_7'],
-                'oven_qty' => $ovenQty,
-                'r_oven' => $ovenDefect,
-                'r_oven_pre_siap_cor' => $rOvenPreSiapCor,
-                'r_oven_post_siap_cor' => $rOvenPostSiapCor,
-                'siap_cor_qty' => $siapCorQty,
-                'siap_cor_active_qty' => $siapCorQty,
-                'siap_cor_historical_qty' => $siapCorHistoricalQty,
-                'siap_cor_scanned_qty' => $hasScannedSnapshot ? $siapCorScannedQty : null,
-                'cor_qty' => $corQty,
-                'cutoff_qty' => $cutoffQty,
-                'wip_before_cor' => $wipBeforeCor,
-                'status' => $prodStatus,
-                'prod_status' => $prodStatus,
-                'q_standby' => $qStandby,
-                'q_wip_net' => $qWipNet,
-                'q_final_usable' => $qFinalUsable,
-                'q_usable' => $qUsable,
-                'quality_status' => $qualityStatus,
-                'deficit_vs_plan' => $breakdown['deficit_vs_plan'],
-                'deficit_vs_po' => $breakdown['deficit_vs_po'],
-                'has_anomaly' => $hasAnomaly,
-                'anomaly_message' => implode('; ', $anomalyMessages),
-                'unknown_stage_qty' => $unknownStageQty,
-                'unknown_status_qty' => $unknownStatusQty,
-            ];
-        }
-
-        // Apply status filters
-        if ($filter === 'active') {
-            $rows = array_values(array_filter($rows, fn ($r) => $r['status'] === 'ACTIVE'));
-        } elseif ($filter === 'completed') {
-            $rows = array_values(array_filter($rows, fn ($r) => str_starts_with($r['status'], 'COMPLETED') || $r['status'] === 'CLOSED (MANUAL)'));
-        }
-
-        return $rows;
+        return app(ProductionStatusQueryService::class)->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis);
     }
 
     private function getDistinctFieldValues(string $field): array

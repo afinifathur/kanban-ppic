@@ -7,6 +7,18 @@
             <p class="text-gray-500 text-[10px]">Posisi produksi per Kode Produksi / Work Order</p>
         </div>
         <div class="flex items-center gap-2 no-print">
+            @if(!empty($printAll))
+                <a href="{{ route('lost-wax.production-status', array_merge(request()->except(['print_all', 'page']))) }}"
+                    class="text-xs bg-amber-100 border border-amber-300 hover:bg-amber-200 text-amber-800 font-bold py-1.5 px-3 rounded">
+                    <i class="fas fa-arrow-left mr-1"></i> Kembali ke Pagination ({{ $totalCount }} Total)
+                </a>
+            @else
+                <a href="{{ route('lost-wax.production-status', array_merge(request()->except('page'), ['print_all' => 1])) }}"
+                    class="text-xs bg-slate-100 border border-slate-300 hover:bg-slate-200 text-slate-700 font-bold py-1.5 px-3 rounded"
+                    title="Tampilkan seluruh baris hasil filter untuk dicetak">
+                    <i class="fas fa-print mr-1"></i> Print Semua
+                </a>
+            @endif
             <button onclick="window.print()"
                 class="text-xs bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold py-1.5 px-3 rounded">
                 <i class="fas fa-print mr-1"></i> Print
@@ -63,7 +75,7 @@
                 box-shadow: inset 0 -1px 0 #334155;
             }
             #prodStatusTable thead th:first-child { z-index: 25; }
-            .production-status-print { display: none; }
+            .print-only-header { display: none; }
         }
 
         @media print {
@@ -72,8 +84,7 @@
                 max-height: none !important;
                 height: auto !important;
             }
-            .production-status-web { display: none !important; }
-            .production-status-print { display: block !important; }
+            .print-only-header { display: block !important; }
 
             html, body {
                 display: block !important;
@@ -141,37 +152,87 @@
                 line-height: 1.3;
             }
 
-            .ps-table { 
-                width: 100%; 
-                border-collapse: collapse; 
-                font-size: 8px;
-                table-layout: fixed;
+            #prodStatusTable {
+                width: 100% !important;
+                border-collapse: collapse !important;
+                font-size: 8px !important;
+                table-layout: fixed !important;
                 font-family: Arial, Helvetica, sans-serif !important;
+                white-space: normal !important;
             }
-            .ps-table th, .ps-table td { 
-                border: 0.5px solid #64748b; 
-                padding: 2.5px 1.5px; 
-                text-align: center; 
-                vertical-align: middle; 
+            #prodStatusTable th, #prodStatusTable td {
+                border: 0.5px solid #64748b !important;
+                padding: 2.5px 1.5px !important;
+                text-align: center !important;
+                vertical-align: middle !important;
+                font-size: 8px !important;
+                line-height: 1.15 !important;
+                min-width: 0 !important;
             }
-            .ps-table th { 
+            #prodStatusTable th {
                 background: #0f172a !important;
-                color: #ffffff !important; 
-                font-weight: 800; 
-                font-size: 8px;
-                -webkit-print-color-adjust: exact; 
-                print-color-adjust: exact; 
-                line-height: 1.1;
-                letter-spacing: 0.01em;
+                color: #ffffff !important;
+                font-weight: 800 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                letter-spacing: 0.01em !important;
             }
-            .ps-table tbody tr:nth-child(even) {
+            #prodStatusTable tbody tr:nth-child(even) {
                 background-color: #f8fafc !important;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
             }
-            .ps-table td.left { text-align: left; }
-            .ps-table td.right { text-align: right; }
-            .ps-table td.prod-name { text-align: left; }
+            #prodStatusTable td:nth-child(1),
+            #prodStatusTable th:nth-child(1) { width: 22mm !important; text-align: left !important; }
+            #prodStatusTable td:nth-child(2),
+            #prodStatusTable th:nth-child(2) { width: 48mm !important; text-align: left !important; }
+            #prodStatusTable th:nth-child(3) { width: 9mm !important; }
+            #prodStatusTable th:nth-child(4) { width: 10mm !important; }
+            #prodStatusTable th:nth-child(5) { width: 10mm !important; }
+            #prodStatusTable th:nth-child(6) { width: 11mm !important; }
+            #prodStatusTable th:nth-child(7) { width: 9mm !important; }
+            #prodStatusTable th:nth-child(8) { width: 7mm !important; }
+            #prodStatusTable th:nth-child(9) { width: 4.5mm !important; }
+            #prodStatusTable th:nth-child(10) { width: 7mm !important; }
+            #prodStatusTable th:nth-child(11) { width: 4.5mm !important; }
+            #prodStatusTable th:nth-child(12),
+            #prodStatusTable th:nth-child(14),
+            #prodStatusTable th:nth-child(16),
+            #prodStatusTable th:nth-child(18),
+            #prodStatusTable th:nth-child(20),
+            #prodStatusTable th:nth-child(22),
+            #prodStatusTable th:nth-child(24) { width: 6.5mm !important; }
+            #prodStatusTable th:nth-child(13),
+            #prodStatusTable th:nth-child(15),
+            #prodStatusTable th:nth-child(17),
+            #prodStatusTable th:nth-child(19),
+            #prodStatusTable th:nth-child(21),
+            #prodStatusTable th:nth-child(23),
+            #prodStatusTable th:nth-child(25),
+            #prodStatusTable th:nth-child(27) { width: 4.5mm !important; }
+            #prodStatusTable th:nth-child(26) { width: 7mm !important; }
+            #prodStatusTable th:nth-child(28) { width: 9.5mm !important; }
+            #prodStatusTable th:nth-child(29) { width: 9.5mm !important; }
+            #prodStatusTable th:nth-child(30) { width: 14mm !important; }
+            #prodStatusTable .prod-name-cell {
+                max-width: none !important;
+                max-height: 2.3em;
+                line-height: 1.15;
+            }
+            .cell-layer-active {
+                background: #ecfdf5 !important;
+                color: #065f46 !important;
+                font-weight: 700 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+            .cell-oven {
+                background: #ccfbf1 !important;
+                color: #0f766e !important;
+                font-weight: 700 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
 
             .ps-cell-total {
                 font-weight: 800 !important;
@@ -278,8 +339,48 @@
         }
     </style>
 
-    {{-- WEB UI --}}
+    {{-- WEB & PRINT UNIFIED VIEW --}}
     <div class="production-status-web space-y-4">
+        <div class="print-only-header print-header">
+            <div style="display: flex; justify-content: space-between; align-items: flex-end;">
+                <div>
+                    <p class="company">PT. PERONI KARYA SENTRA</p>
+                    <h1 class="title">LOST WAX &mdash; PRODUCTION STATUS REPORT</h1>
+                    <p class="subtitle">Posisi produksi per Kode Produksi / Work Order</p>
+                </div>
+                <div style="text-align: right; font-size: 8px; color: #475569; line-height: 1.3;">
+                    <div>Dicetak: <strong>{{ now()->format('d/m/Y H:i') }}</strong></div>
+                    <div>Status Filter: <strong>{{ strtoupper($filter) }}</strong> ({{ count($rows) }} Items)</div>
+                </div>
+            </div>
+            @if($search || !empty($codes) || !empty($customers) || !empty($po_numbers) || !empty($aisis))
+                <div class="meta">
+                    @if($search) Search: <strong>"{{ $search }}"</strong> &nbsp;|&nbsp; @endif
+                    @if(!empty($codes)) Kode Produksi: <strong>{{ implode(', ', $codes) }}</strong> &nbsp;|&nbsp; @endif
+                    @if(!empty($customers)) Customer: <strong>{{ implode(', ', $customers) }}</strong> &nbsp;|&nbsp; @endif
+                    @if(!empty($po_numbers)) PO: <strong>{{ implode(', ', $po_numbers) }}</strong> &nbsp;|&nbsp; @endif
+                    @if(!empty($aisis)) AISI: <strong>{{ implode(', ', $aisis) }}</strong> @endif
+                </div>
+            @endif
+        </div>
+
+        @if(!empty($printAll))
+            <div class="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-4 py-2.5 text-xs flex items-center justify-between no-print">
+                <div>
+                    <i class="fas fa-print mr-1.5"></i>
+                    <strong>Mode Print Semua Aktif:</strong> Menampilkan seluruh <strong>{{ count($rows) }}</strong> baris hasil filter tanpa pagination.
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="window.print()" class="bg-amber-600 hover:bg-amber-700 text-white font-bold px-3 py-1 rounded text-xs">
+                        Cetak Sekarang
+                    </button>
+                    <a href="{{ route('lost-wax.production-status', request()->except(['print_all', 'page'])) }}" class="text-amber-800 hover:underline font-semibold">
+                        Kembali ke Pagination
+                    </a>
+                </div>
+            </div>
+        @endif
+
         <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-4 no-print">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 {{-- Left: Global Search and Categorical dropdowns --}}
@@ -328,17 +429,17 @@
 
                 {{-- Right: Status Tabs --}}
                 <div class="flex gap-1 bg-slate-100 rounded-lg p-1 self-start md:self-auto">
-                    <a href="{{ route('lost-wax.production-status', array_merge(request()->query(), ['filter' => 'active'])) }}" 
+                    <a href="{{ route('lost-wax.production-status', array_merge(request()->except('page'), ['filter' => 'active'])) }}" 
                        class="px-3 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 {{ $filter==='active' ? 'bg-amber-500 text-white' : 'text-slate-600 hover:bg-slate-200' }}">
                         <span>ACTIVE</span>
                         <span class="bg-white/20 text-[9px] px-1 rounded-full">{{ $activeCount }}</span>
                     </a>
-                    <a href="{{ route('lost-wax.production-status', array_merge(request()->query(), ['filter' => 'completed'])) }}" 
+                    <a href="{{ route('lost-wax.production-status', array_merge(request()->except('page'), ['filter' => 'completed'])) }}" 
                        class="px-3 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 {{ $filter==='completed' ? 'bg-emerald-500 text-white' : 'text-slate-600 hover:bg-slate-200' }}">
                         <span>COMPLETED</span>
                         <span class="bg-white/20 text-[9px] px-1 rounded-full">{{ $completedCount }}</span>
                     </a>
-                    <a href="{{ route('lost-wax.production-status', array_merge(request()->query(), ['filter' => 'all'])) }}" 
+                    <a href="{{ route('lost-wax.production-status', array_merge(request()->except('page'), ['filter' => 'all'])) }}" 
                        class="px-3 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 {{ $filter==='all' ? 'bg-slate-600 text-white' : 'text-slate-600 hover:bg-slate-200' }}">
                         <span>ALL</span>
                         <span class="bg-white/20 text-[9px] px-1 rounded-full">{{ $totalCount }}</span>
@@ -399,7 +500,7 @@
                             <th class="compact-th text-left min-w-[58px] relative">
                                 <div class="flex items-center justify-between">
                                     <span>Kode Produksi</span>
-                                    <button type="button" class="filter-dropdown-trigger text-slate-400 hover:text-white ml-1 p-0.5 rounded" data-filter-type="codes">
+                                    <button type="button" class="filter-dropdown-trigger text-slate-400 hover:text-white ml-1 p-0.5 rounded no-print" data-filter-type="codes">
                                         <i class="fas fa-filter text-[9px] {{ !empty($codes) ? 'text-amber-400' : '' }}"></i>
                                     </button>
                                 </div>
@@ -408,7 +509,7 @@
                             <th class="compact-th text-left min-w-[45px] relative">
                                 <div class="flex items-center justify-between">
                                     <span>AISI</span>
-                                    <button type="button" class="filter-dropdown-trigger text-slate-400 hover:text-white ml-1 p-0.5 rounded" data-filter-type="aisis">
+                                    <button type="button" class="filter-dropdown-trigger text-slate-400 hover:text-white ml-1 p-0.5 rounded no-print" data-filter-type="aisis">
                                         <i class="fas fa-filter text-[9px] {{ !empty($aisis) ? 'text-amber-400' : '' }}"></i>
                                     </button>
                                 </div>
@@ -553,180 +654,41 @@
                 </table>
             </div>
         </div>
-        <div class="text-xs text-slate-500">
-            {{ count($rows) }} Kode Produksi ditampilkan.
-            @if($search) Filter: <strong>"{{ $search }}"</strong> @endif
-            @if(!empty($codes)) &middot; Kode Produksi: <strong>{{ implode(', ', $codes) }}</strong> @endif
-            @if(!empty($customers)) &middot; Customer: <strong>{{ implode(', ', $customers) }}</strong> @endif
-            @if(!empty($po_numbers)) &middot; PO: <strong>{{ implode(', ', $po_numbers) }}</strong> @endif
-            @if(!empty($aisis)) &middot; AISI: <strong>{{ implode(', ', $aisis) }}</strong> @endif
-            &middot; Status: <strong>{{ strtoupper($filter) }}</strong>
-        </div>
-    </div>
-
-    {{-- PRINT REPORT --}}
-    <div class="production-status-print">
-        <div class="print-header">
-            <div style="display: flex; justify-content: space-between; align-items: flex-end;">
-                <div>
-                    <p class="company">PT. PERONI KARYA SENTRA</p>
-                    <h1 class="title">LOST WAX &mdash; PRODUCTION STATUS REPORT</h1>
-                    <p class="subtitle">Posisi produksi per Kode Produksi / Work Order</p>
-                </div>
-                <div style="text-align: right; font-size: 8px; color: #475569; line-height: 1.3;">
-                    <div>Dicetak: <strong>{{ now()->format('d/m/Y H:i') }}</strong></div>
-                    <div>Status Filter: <strong>{{ strtoupper($filter) }}</strong> ({{ count($rows) }} Items)</div>
-                </div>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 no-print">
+            <div>
+                @if(!empty($paginator))
+                    Menampilkan <strong>{{ $paginator->firstItem() ?? 0 }}&ndash;{{ $paginator->lastItem() ?? 0 }}</strong> dari <strong>{{ $paginator->total() }}</strong> Kode Produksi
+                    (Halaman {{ $paginator->currentPage() }} / {{ $paginator->lastPage() }})
+                @else
+                    {{ count($rows) }} Kode Produksi ditampilkan.
+                @endif
+                @if($search) &middot; Filter: <strong>"{{ $search }}"</strong> @endif
+                @if(!empty($codes)) &middot; Kode Produksi: <strong>{{ implode(', ', $codes) }}</strong> @endif
+                @if(!empty($customers)) &middot; Customer: <strong>{{ implode(', ', $customers) }}</strong> @endif
+                @if(!empty($po_numbers)) &middot; PO: <strong>{{ implode(', ', $po_numbers) }}</strong> @endif
+                @if(!empty($aisis)) &middot; AISI: <strong>{{ implode(', ', $aisis) }}</strong> @endif
+                &middot; Status: <strong>{{ strtoupper($filter) }}</strong>
             </div>
-            @if($search || !empty($codes) || !empty($customers) || !empty($po_numbers) || !empty($aisis))
-                <div class="meta">
-                    @if($search) Search: <strong>"{{ $search }}"</strong> &nbsp;|&nbsp; @endif
-                    @if(!empty($codes)) Kode Produksi: <strong>{{ implode(', ', $codes) }}</strong> &nbsp;|&nbsp; @endif
-                    @if(!empty($customers)) Customer: <strong>{{ implode(', ', $customers) }}</strong> &nbsp;|&nbsp; @endif
-                    @if(!empty($po_numbers)) PO: <strong>{{ implode(', ', $po_numbers) }}</strong> &nbsp;|&nbsp; @endif
-                    @if(!empty($aisis)) AISI: <strong>{{ implode(', ', $aisis) }}</strong> @endif
+            @if(!empty($paginator) && $paginator->hasPages())
+                <div>
+                    {!! $paginator->links() !!}
                 </div>
             @endif
         </div>
-
-        <table class="ps-table">
-            <colgroup>
-                <col style="width: 22mm;"> <!-- Kode Produksi -->
-                <col style="width: 48mm;"> <!-- Product Name -->
-                <col style="width: 9mm;">  <!-- AISI -->
-                <col style="width: 10mm;"> <!-- PO Qty -->
-                <col style="width: 10mm;"> <!-- Plan Qty -->
-                <col style="width: 11mm;"> <!-- TOTAL -->
-                <col style="width: 9mm;">  <!-- Tot Rsk -->
-                <col style="width: 7mm;">  <!-- CTK -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 7mm;">  <!-- RGKI -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 6.5mm;"><!-- L1 -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 6.5mm;"><!-- L2 -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 6.5mm;"><!-- L3 -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 6.5mm;"><!-- L4 -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 6.5mm;"><!-- L5 -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 6.5mm;"><!-- L6 -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 6.5mm;"><!-- L7 -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 7mm;">  <!-- Oven -->
-                <col style="width: 4.5mm;"><!-- R -->
-                <col style="width: 9.5mm;"><!-- Siap Cor -->
-                <col style="width: 9.5mm;"><!-- Cor -->
-                <col style="width: 14mm;"> <!-- Kecukupan -->
-            </colgroup>
-            <thead>
-                <tr>
-                    <th class="left">Kode Produksi</th>
-                    <th class="left">Product Name</th>
-                    <th>AISI</th>
-                    <th>PO Qty</th>
-                    <th>Plan Qty</th>
-                    <th>TOTAL</th>
-                    <th>TOT<br>RSK</th>
-                    
-                    <!-- Cetak/Rangkai flow columns -->
-                    <th>CTK</th><th>R</th>
-                    <th>RGKI</th><th>R</th>
-                    
-                    <!-- Coating flow columns -->
-                    <th>L1</th><th>R</th>
-                    <th>L2</th><th>R</th>
-                    <th>L3</th><th>R</th>
-                    <th>L4</th><th>R</th>
-                    <th>L5</th><th>R</th>
-                    <th>L6</th><th>R</th>
-                    <th>L7</th><th>R</th>
-                    <th>Oven</th><th>R</th>
-                    <th>Siap Cor</th>
-                    <th>Cor</th>
-                    <th>Kecukupan</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse($rows as $row)
-                    <tr>
-                        <td class="left" style="font-weight: 700; white-space: nowrap;">
-                            {{ $row['code'] }}
-                            @if(!empty($row['has_anomaly']))
-                                <span style="color: #d97706; font-size: 8px;" title="{{ $row['anomaly_message'] ?? 'Peringatan Anomali' }}">&#9888;</span>
-                            @endif
-                        </td>
-                        <td class="prod-name left">
-                            <div style="max-height: 2.3em; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; word-wrap: break-word;">
-                                {{ $row['product_name'] }}
-                            </div>
-                        </td>
-                        <td style="white-space: nowrap;">{{ $row['aisi'] }}</td>
-                        <td class="right">{{ $row['po_quantity'] > 0 ? number_format($row['po_quantity'],0,',','.') : '-' }}</td>
-                        <td class="right">{{ $row['planned_qty'] > 0 ? number_format($row['planned_qty'],0,',','.') : '-' }}</td>
-                        <td class="right ps-cell-total">{{ $row['total_distributed'] > 0 ? $row['total_distributed'] : '-' }}</td>
-                        <td class="{{ $row['overall_defect'] > 0 ? 'ps-cell-red' : '' }}">{{ $row['overall_defect'] > 0 ? $row['overall_defect'] : '-' }}</td>
-                        
-                        <!-- Cetak/Rangkai values -->
-                        <td class="{{ $row['ctk_display']>0?'ps-cell-green':'' }}">{{ $row['ctk_display'] > 0 ? $row['ctk_display'] : '-' }}</td>
-                        <td class="{{ $row['r_ctk_display']>0?'ps-cell-red':'' }}">{{ $row['r_ctk_display'] > 0 ? $row['r_ctk_display'] : '-' }}</td>
-                        <td class="{{ $row['rgki_display']>0?'ps-cell-green':'' }}">{{ $row['rgki_display'] > 0 ? $row['rgki_display'] : '-' }}</td>
-                        <td class="{{ $row['r_rgki_display']>0?'ps-cell-red':'' }}">{{ $row['r_rgki_display'] > 0 ? $row['r_rgki_display'] : '-' }}</td>
-                        
-                        <!-- Coating values -->
-                        @foreach(['layer_1','layer_2','layer_3','layer_4','layer_5','layer_6','layer_7'] as $s)
-                            <td class="{{ $row[$s]>0?'ps-cell-green':'' }}">{{ $row[$s] > 0 ? $row[$s] : '-' }}</td>
-                            @php $rVal = $row['r_' . $s] ?? 0; @endphp
-                            <td class="{{ $rVal > 0 ? 'ps-cell-red' : '' }}">{{ $rVal > 0 ? $rVal : '-' }}</td>
-                        @endforeach
-                        
-                        <td class="{{ $row['oven_qty']>0?'ps-cell-oven':'' }}">{{ $row['oven_qty'] > 0 ? $row['oven_qty'] : '-' }}</td>
-                        @php $rOven = $row['r_oven'] ?? 0; @endphp
-                        <td class="{{ $rOven > 0 ? 'ps-cell-red' : '' }}">{{ $rOven > 0 ? $rOven : '-' }}</td>
-
-                        <td class="{{ $row['siap_cor_qty']>0?'ps-cell-siap-cor':'' }}">
-                            {{ $row['siap_cor_qty'] > 0 ? $row['siap_cor_qty'] : '-' }}
-                            @if(($row['siap_cor_historical_qty'] ?? 0) > 0 && ($row['siap_cor_historical_qty'] ?? 0) !== (int) ($row['siap_cor_qty'] ?? 0))
-                                <div style="font-size: 6.5px; font-weight: 400; color: #475569;">H:{{ $row['siap_cor_historical_qty'] }}</div>
-                            @endif
-                        </td>
-                        <td class="{{ $row['cor_qty']>0?'ps-cell-cor':'' }}">{{ $row['cor_qty'] > 0 ? $row['cor_qty'] : '-' }}</td>
-                        
-                        <td class="ps-status-cell">
-                            @php $qStat = $row['quality_status'] ?? 'WATCH'; @endphp
-                            @if($qStat === 'NORMAL')
-                                <span class="ps-badge ps-badge-normal">NORMAL</span>
-                            @elseif($qStat === 'WATCH')
-                                <span class="ps-badge ps-badge-watch">WATCH</span>
-                            @elseif($qStat === 'KURANG')
-                                <span class="ps-badge ps-badge-kurang">KURANG</span>
-                            @else
-                                <span class="ps-badge ps-badge-watch">{{ $qStat }}</span>
-                            @endif
-                        </td>
-                    </tr>
-                @empty
-                    <tr><td colspan="30" style="text-align:center;padding:10px;">Tidak ada data.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
     </div>
 
-    {{-- Excel Dropdowns --}}
-    @foreach(['codes' => ['title' => 'Filter Kode Produksi', 'options' => $allCodes, 'active' => $codes], 
-              'customers' => ['title' => 'Filter Customer', 'options' => $allCustomers, 'active' => $customers],
-              'po_numbers' => ['title' => 'Filter PO Number', 'options' => $allPos, 'active' => $po_numbers],
-              'aisis' => ['title' => 'Filter AISI', 'options' => $allAisi, 'active' => $aisis]] as $type => $conf)
-        <div id="{{ $type }}-filter-dropdown" class="filter-dropdown-menu fixed hidden z-50 bg-white border border-slate-300 rounded-lg shadow-xl p-3 w-60 text-slate-800 text-[11px] no-print">
+    {{-- Dynamic Excel Dropdowns --}}
+    @foreach(['codes' => ['title' => 'Filter Kode Produksi', 'active' => $codes], 
+              'customers' => ['title' => 'Filter Customer', 'active' => $customers],
+              'po_numbers' => ['title' => 'Filter PO Number', 'active' => $po_numbers],
+              'aisis' => ['title' => 'Filter AISI', 'active' => $aisis]] as $type => $conf)
+        <div id="{{ $type }}-filter-dropdown" class="filter-dropdown-menu fixed hidden z-50 bg-white border border-slate-300 rounded-lg shadow-xl p-3 w-60 text-slate-800 text-[11px] no-print" data-active='@json($conf['active'])'>
             <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100">
                 <span class="font-bold text-slate-700">{{ $conf['title'] }}</span>
                 <button type="button" class="text-slate-400 hover:text-slate-600 font-bold text-sm leading-none" onclick="closeAllDropdowns()">&times;</button>
             </div>
             <div class="mb-2">
-                <input type="text" placeholder="Search..." class="w-full px-2 py-1 border border-slate-300 rounded text-[11px] filter-search-box focus:border-amber-500 focus:ring-amber-500" oninput="filterDropdownOptions('{{ $type }}', this.value)">
+                <input type="text" placeholder="Cari..." class="w-full px-2 py-1 border border-slate-300 rounded text-[11px] filter-search-box focus:border-amber-500 focus:ring-amber-500" oninput="filterDropdownOptions('{{ $type }}', this.value)">
             </div>
             <div class="mb-2 flex items-center justify-between">
                 <label class="flex items-center gap-1.5 cursor-pointer font-semibold text-slate-600">
@@ -736,14 +698,7 @@
                 <button type="button" class="text-blue-600 hover:underline" onclick="clearAllOptions('{{ $type }}')">Clear</button>
             </div>
             <div class="max-h-40 overflow-y-auto space-y-0.5 border-t border-b border-slate-100 py-1.5 option-list-container">
-                @if(!app()->runningUnitTests())
-                    @foreach($conf['options'] as $opt)
-                        <label class="flex items-start gap-2 cursor-pointer py-0.5 px-1 rounded hover:bg-slate-50 option-item">
-                            <input type="checkbox" value="{{ $opt }}" class="option-checkbox rounded border-slate-300 text-amber-600 focus:ring-amber-500" {{ in_array($opt, $conf['active']) ? 'checked' : '' }}>
-                            <span class="option-text font-mono text-slate-700">{{ $opt }}</span>
-                        </label>
-                    @endforeach
-                @endif
+                <div class="text-slate-400 text-[10px] py-2 text-center">Memuat opsi...</div>
             </div>
             <div class="flex justify-end gap-1.5 pt-2">
                 <button type="button" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded font-semibold text-[10px] text-slate-700" onclick="closeAllDropdowns()">Cancel</button>
@@ -803,6 +758,16 @@
             });
         });
 
+        const filterOptionsEndpoint = @json(route('lost-wax.production-status.filter-options'));
+        const filterOptionsCache = {};
+        const filterSelectedState = {
+            codes: new Set(@json($codes)),
+            customers: new Set(@json($customers)),
+            po_numbers: new Set(@json($po_numbers)),
+            aisis: new Set(@json($aisis))
+        };
+        const filterDebounceTimers = {};
+
         function showDropdown(type, button) {
             closeAllDropdowns();
             const dropdown = document.getElementById(type + '-filter-dropdown');
@@ -820,6 +785,96 @@
 
             dropdown.style.left = left + 'px';
             dropdown.style.top = top + 'px';
+
+            const searchBox = dropdown.querySelector('.filter-search-box');
+            const currentTerm = searchBox ? searchBox.value.trim() : '';
+            loadFilterOptions(type, currentTerm);
+        }
+
+        function loadFilterOptions(type, term) {
+            const dropdown = document.getElementById(type + '-filter-dropdown');
+            const container = dropdown ? dropdown.querySelector('.option-list-container') : null;
+            if (!container) return;
+
+            const cacheKey = type + '::' + term.toLowerCase();
+            if (filterOptionsCache[cacheKey]) {
+                renderFilterOptions(type, container, filterOptionsCache[cacheKey]);
+                return;
+            }
+
+            container.innerHTML = '<div class="text-slate-400 text-[10px] py-2 text-center">Memuat opsi...</div>';
+
+            const params = new URLSearchParams(window.location.search);
+            params.set('type', type);
+            params.set('term', term);
+            params.delete('page');
+
+            fetch(filterOptionsEndpoint + '?' + params.toString(), {
+                headers: { 'Accept': 'application/json' }
+            })
+            .then(function(res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            })
+            .then(function(payload) {
+                const opts = Array.isArray(payload.options) ? payload.options : [];
+                filterOptionsCache[cacheKey] = opts;
+                renderFilterOptions(type, container, opts);
+            })
+            .catch(function() {
+                container.innerHTML = '<div class="text-red-500 text-[10px] py-2 text-center">Gagal memuat opsi.</div>';
+            });
+        }
+
+        function renderFilterOptions(type, container, options) {
+            const selectedSet = filterSelectedState[type] || new Set();
+            const merged = [];
+            const seen = new Set();
+
+            selectedSet.forEach(function(val) {
+                if (!seen.has(val)) {
+                    seen.add(val);
+                    merged.push(val);
+                }
+            });
+            options.forEach(function(val) {
+                if (!seen.has(val)) {
+                    seen.add(val);
+                    merged.push(val);
+                }
+            });
+
+            container.innerHTML = '';
+            if (merged.length === 0) {
+                container.innerHTML = '<div class="text-slate-400 text-[10px] py-2 text-center">Tidak ada opsi cocok.</div>';
+                return;
+            }
+
+            merged.forEach(function(opt) {
+                const label = document.createElement('label');
+                label.className = 'flex items-start gap-2 cursor-pointer py-0.5 px-1 rounded hover:bg-slate-50 option-item';
+
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.value = opt;
+                cb.className = 'option-checkbox rounded border-slate-300 text-amber-600 focus:ring-amber-500';
+                cb.checked = selectedSet.has(opt);
+                cb.addEventListener('change', function() {
+                    if (this.checked) {
+                        selectedSet.add(opt);
+                    } else {
+                        selectedSet.delete(opt);
+                    }
+                });
+
+                const span = document.createElement('span');
+                span.className = 'option-text font-mono text-slate-700';
+                span.textContent = opt;
+
+                label.appendChild(cb);
+                label.appendChild(span);
+                container.appendChild(label);
+            });
         }
 
         function closeAllDropdowns() {
@@ -829,30 +884,31 @@
         }
 
         function filterDropdownOptions(type, query) {
-            const dropdown = document.getElementById(type + '-filter-dropdown');
-            const items = dropdown.querySelectorAll('.option-item');
-            const q = query.toLowerCase();
-            items.forEach(function(item){
-                const text = item.querySelector('.option-text').textContent.toLowerCase();
-                if (text.includes(q)) {
-                    item.style.display = 'flex';
-                } else {
-                    item.style.display = 'none';
-                }
-            });
+            if (filterDebounceTimers[type]) {
+                clearTimeout(filterDebounceTimers[type]);
+            }
+            filterDebounceTimers[type] = setTimeout(function() {
+                loadFilterOptions(type, (query || '').trim());
+            }, 250);
         }
 
         function toggleSelectAll(type, checked) {
             const dropdown = document.getElementById(type + '-filter-dropdown');
-            dropdown.querySelectorAll('.option-item').forEach(function(item){
-                if (item.style.display !== 'none') {
-                    item.querySelector('.option-checkbox').checked = checked;
+            const selectedSet = filterSelectedState[type] || new Set();
+            dropdown.querySelectorAll('.option-checkbox').forEach(function(cb){
+                cb.checked = checked;
+                if (checked) {
+                    selectedSet.add(cb.value);
+                } else {
+                    selectedSet.delete(cb.value);
                 }
             });
         }
 
         function clearAllOptions(type) {
             const dropdown = document.getElementById(type + '-filter-dropdown');
+            const selectedSet = filterSelectedState[type] || new Set();
+            selectedSet.clear();
             dropdown.querySelectorAll('.option-checkbox').forEach(function(cb){
                 cb.checked = false;
             });
@@ -861,17 +917,13 @@
         }
 
         function applyFilter(type) {
-            const dropdown = document.getElementById(type + '-filter-dropdown');
-            const checkedValues = [];
-            dropdown.querySelectorAll('.option-checkbox').forEach(function(cb){
-                if (cb.checked) {
-                    checkedValues.push(cb.value);
-                }
-            });
+            const selectedSet = filterSelectedState[type] || new Set();
+            const checkedValues = Array.from(selectedSet);
 
             const urlParams = new URLSearchParams(window.location.search);
             urlParams.delete(type + '[]');
-            urlParams.delete(type); // fallback check
+            urlParams.delete(type);
+            urlParams.delete('page');
 
             checkedValues.forEach(function(val){
                 urlParams.append(type + '[]', val);

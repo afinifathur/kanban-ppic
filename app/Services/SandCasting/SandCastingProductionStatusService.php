@@ -7,6 +7,7 @@ use App\Models\SandCastingCastingResultLine;
 use App\Models\SandCastingStageExecution;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 
 class SandCastingProductionStatusService
@@ -160,6 +161,186 @@ class SandCastingProductionStatusService
     }
 
     /**
+     * Build index page payload (rows, summary counts, and filter options) in a single pass
+     * without repeating full Eloquent hydration three times per request.
+     *
+     * @return array{
+     *     rows: array<int, array<string, mixed>>,
+     *     summary: array{active_count: int, completed_count: int, total_count: int},
+     *     options: array{all_planning_groups: array<int, string>, all_codes: array<int, string>, all_products: array<int, string>, all_customers: array<int, string>}
+     * }
+     */
+    public function getIndexPageData(
+        array $filters = [],
+        ?User $user = null,
+        bool $includeOptions = true,
+        int $perPage = 50,
+        int $page = 1,
+        ?string $path = null,
+        array $queryParams = []
+    ): array {
+        $currentUser = $user ?? auth()->user();
+        $scope = $currentUser?->product_scope;
+        $statusFilter = strtolower(trim((string) ($filters['status'] ?? $filters['filter'] ?? 'active')));
+
+        $allRows = $this->getAggregatedRows(array_merge($filters, ['status' => 'all']), $currentUser);
+
+        $activeCount = 0;
+        $completedCount = 0;
+        $filteredRows = [];
+        $rowNumber = 1;
+
+        foreach ($allRows as $row) {
+            if ($row['status'] === 'ACTIVE') {
+                $activeCount++;
+            } elseif ($row['status'] === 'COMPLETED') {
+                $completedCount++;
+            }
+
+            if ($statusFilter === 'active' && $row['status'] !== 'ACTIVE') {
+                continue;
+            }
+            if ($statusFilter === 'completed' && $row['status'] !== 'COMPLETED') {
+                continue;
+            }
+
+            $row['no'] = $rowNumber++;
+            $filteredRows[] = $row;
+        }
+
+        $summary = [
+            'active_count' => $activeCount,
+            'completed_count' => $completedCount,
+            'total_count' => count($allRows),
+        ];
+
+        $options = [
+            'all_planning_groups' => [],
+            'all_codes' => [],
+            'all_products' => [],
+            'all_customers' => [],
+        ];
+
+        if ($includeOptions) {
+            $search = trim((string) ($filters['search'] ?? ''));
+            $codes = $this->parseFilterArray($filters['codes'] ?? $filters['production_code'] ?? $filters['code'] ?? null);
+            $products = $this->parseFilterArray($filters['products'] ?? $filters['product'] ?? $filters['item_names'] ?? $filters['item_name'] ?? null);
+            $customers = $this->parseFilterArray($filters['customers'] ?? $filters['customer'] ?? null);
+            $planningGroups = $this->parseFilterArray($filters['planning_groups'] ?? $filters['planning_group'] ?? $filters['plan_titles'] ?? $filters['plan_title'] ?? $filters['title'] ?? null);
+            $poNumbers = $this->parseFilterArray($filters['po_numbers'] ?? $filters['po_number'] ?? null);
+
+            $hasConstraints = $search !== ''
+                || ! empty($codes)
+                || ! empty($products)
+                || ! empty($customers)
+                || ! empty($planningGroups)
+                || ! empty($poNumbers);
+
+            if (! $hasConstraints) {
+                $options = [
+                    'all_planning_groups' => $this->queryPlanningGroupOptions($currentUser, $scope),
+                    'all_codes' => collect($filteredRows)->pluck('code')->unique()->filter(fn ($v) => $v !== '' && $v !== null && $v !== '-')->sort()->values()->toArray(),
+                    'all_products' => collect($filteredRows)->pluck('item_name')->unique()->filter(fn ($v) => $v !== '' && $v !== null && $v !== '-')->sort()->values()->toArray(),
+                    'all_customers' => collect($filteredRows)->pluck('customer')->unique()->filter(fn ($v) => $v !== '' && $v !== null && $v !== '-')->sort()->values()->toArray(),
+                ];
+            } else {
+                $options = $this->getFilterOptions(['status' => $statusFilter], $currentUser);
+            }
+        }
+
+        $paginator = null;
+        if ($perPage > 0) {
+            $page = max(1, $page);
+            $totalFiltered = count($filteredRows);
+            $rows = array_slice($filteredRows, ($page - 1) * $perPage, $perPage);
+            $paginator = new LengthAwarePaginator(
+                $rows,
+                $totalFiltered,
+                $perPage,
+                $page,
+                [
+                    'path' => $path ?? LengthAwarePaginator::resolveCurrentPath(),
+                    'query' => $queryParams,
+                ]
+            );
+        } else {
+            $rows = $filteredRows;
+        }
+
+        return [
+            'rows' => $rows,
+            'paginator' => $paginator,
+            'summary' => $summary,
+            'options' => $options,
+        ];
+    }
+
+    /**
+     * Return searchable, RBAC-scoped, context-aware filter options for a single dimension.
+     *
+     * @return array<int, string>
+     */
+    public function getDynamicFilterOptions(
+        string $type,
+        string $term = '',
+        array $filters = [],
+        ?User $user = null,
+        int $limit = 100
+    ): array {
+        $currentUser = $user ?? auth()->user();
+        $scope = $currentUser?->product_scope;
+        $statusFilter = strtolower(trim((string) ($filters['status'] ?? $filters['filter'] ?? 'active')));
+
+        $selectedMap = [
+            'planning_groups' => $this->parseFilterArray($filters['planning_groups'] ?? null),
+            'codes' => $this->parseFilterArray($filters['codes'] ?? null),
+            'products' => $this->parseFilterArray($filters['products'] ?? null),
+            'customers' => $this->parseFilterArray($filters['customers'] ?? null),
+        ];
+
+        if (! array_key_exists($type, $selectedMap)) {
+            return [];
+        }
+
+        if ($type === 'planning_groups') {
+            $options = $this->queryPlanningGroupOptions($currentUser, $scope);
+        } else {
+            $baseRows = $this->getAggregatedRows(['status' => $statusFilter], $currentUser);
+            $fieldKey = match ($type) {
+                'codes' => 'code',
+                'products' => 'item_name',
+                'customers' => 'customer',
+            };
+
+            $vals = [];
+            foreach ($baseRows as $r) {
+                $v = $r[$fieldKey] ?? null;
+                if ($v !== '' && $v !== null && $v !== '-') {
+                    $vals[$v] = true;
+                }
+            }
+            $options = array_keys($vals);
+            sort($options);
+        }
+
+        foreach ($selectedMap[$type] as $sel) {
+            if ($sel !== '' && $sel !== null && $sel !== '-' && ! in_array($sel, $options, true)) {
+                $options[] = $sel;
+            }
+        }
+
+        $termLower = mb_strtolower(trim($term));
+        if ($termLower !== '') {
+            $options = array_values(array_filter(
+                $options,
+                fn (string $opt) => str_contains(mb_strtolower($opt), $termLower)
+            ));
+        }
+
+        return array_slice($options, 0, min(100, max(10, $limit)));
+    }
+
+    /**
      * Get summary counts (active, completed, total) for the given filter context.
      *
      * @param  array{search?: string, planning_groups?: array, codes?: array, customers?: array, po_numbers?: array}  $filters
@@ -206,7 +387,23 @@ class SandCastingProductionStatusService
         $allProducts = collect($baseRows)->pluck('item_name')->unique()->filter(fn ($v) => $v !== '' && $v !== null && $v !== '-')->sort()->values()->toArray();
         $allCustomers = collect($baseRows)->pluck('customer')->unique()->filter(fn ($v) => $v !== '' && $v !== null && $v !== '-')->sort()->values()->toArray();
 
-        // Fetch distinct planning group titles for Sand Casting within user's product_scope
+        $allPlanningGroups = $this->queryPlanningGroupOptions($currentUser, $scope);
+
+        return [
+            'all_planning_groups' => $allPlanningGroups,
+            'all_codes' => $allCodes,
+            'all_products' => $allProducts,
+            'all_customers' => $allCustomers,
+        ];
+    }
+
+    /**
+     * Fetch distinct planning group titles for Sand Casting within user's product_scope.
+     *
+     * @return array<int, string>
+     */
+    private function queryPlanningGroupOptions(?User $currentUser, ?string $scope): array
+    {
         $groupQuery = ProductionPlan::query()
             ->where(function (Builder $q) {
                 $q->where('production_domain', ProductionPlan::DOMAIN_SAND_CASTING)
@@ -218,20 +415,13 @@ class SandCastingProductionStatusService
             $groupQuery->where('product_scope', $scope);
         }
 
-        $allPlanningGroups = $groupQuery->whereNotNull('title')
+        return $groupQuery->whereNotNull('title')
             ->where('title', '!=', '')
             ->distinct()
             ->pluck('title')
             ->sort(SORT_NATURAL | SORT_FLAG_CASE)
             ->values()
             ->toArray();
-
-        return [
-            'all_planning_groups' => $allPlanningGroups,
-            'all_codes' => $allCodes,
-            'all_products' => $allProducts,
-            'all_customers' => $allCustomers,
-        ];
     }
 
     /**

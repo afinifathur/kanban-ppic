@@ -7,10 +7,12 @@ use App\Services\SandCasting\SandCastingProductionStatusService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -45,8 +47,23 @@ class ProductionStatusController extends Controller
             'po_numbers' => $poNumbers,
         ];
 
-        $rows = $this->statusService->getAggregatedRows($filters, $request->user());
-        $summary = $this->statusService->getSummaryCounts($filters, $request->user());
+        $printAll = $request->boolean('print_all');
+        $perPage = ($printAll || $request->wantsJson())
+            ? 0
+            : min(100, max(10, $request->integer('per_page', 50)));
+        $page = max(1, $request->integer('page', 1));
+
+        $pageData = $this->statusService->getIndexPageData(
+            $filters,
+            $request->user(),
+            ! $request->wantsJson(),
+            $perPage,
+            $page,
+            $request->url(),
+            $request->except('page')
+        );
+        $rows = $pageData['rows'];
+        $summary = $pageData['summary'];
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -55,7 +72,7 @@ class ProductionStatusController extends Controller
             ]);
         }
 
-        $options = $this->statusService->getFilterOptions(['status' => $filter], $request->user());
+        $options = $pageData['options'];
         $allPlanningGroups = collect($options['all_planning_groups'] ?? [])->merge($planningGroups)->unique()->filter(fn ($v) => $v !== '' && $v !== null)->sort(SORT_NATURAL | SORT_FLAG_CASE)->values()->toArray();
         $allCodes = collect($options['all_codes'])->merge($codes)->unique()->filter(fn ($v) => $v !== '' && $v !== null && $v !== '-')->sort()->values()->toArray();
         $allProducts = collect($options['all_products'])->merge($products)->unique()->filter(fn ($v) => $v !== '' && $v !== null && $v !== '-')->sort()->values()->toArray();
@@ -63,6 +80,9 @@ class ProductionStatusController extends Controller
 
         return view('sand-casting.production-status.index', [
             'rows' => $rows,
+            'paginator' => $pageData['paginator'],
+            'printAll' => $printAll,
+            'perPage' => $perPage,
             'summary' => $summary,
             'filters' => $filters,
             'filter' => $filter,
@@ -80,6 +100,40 @@ class ProductionStatusController extends Controller
             'completedCount' => $summary['completed_count'] ?? 0,
             'totalCount' => $summary['total_count'] ?? 0,
         ]);
+    }
+
+    /**
+     * Return dynamic, searchable filter options for Sand Casting Production Status dropdowns.
+     */
+    public function filterOptions(Request $request): JsonResponse
+    {
+        $type = (string) $request->input('type', '');
+        if (! in_array($type, ['planning_groups', 'codes', 'products', 'customers'], true)) {
+            return response()->json(['message' => 'Tipe filter tidak valid.'], 422);
+        }
+
+        $filter = (string) $request->input('filter', $request->input('status', 'active'));
+        $term = trim((string) $request->input('term', ''));
+        $limit = min(100, max(10, $request->integer('limit', 100)));
+
+        $filters = [
+            'filter' => $filter,
+            'status' => $filter,
+            'planning_groups' => $this->statusService->parseFilterArray($request->input('planning_groups') ?? $request->input('planning_group')),
+            'codes' => $this->statusService->parseFilterArray($request->input('codes') ?? $request->input('code')),
+            'products' => $this->statusService->parseFilterArray($request->input('products') ?? $request->input('product')),
+            'customers' => $this->statusService->parseFilterArray($request->input('customers') ?? $request->input('customer')),
+        ];
+
+        $options = $this->statusService->getDynamicFilterOptions(
+            $type,
+            $term,
+            $filters,
+            $request->user(),
+            $limit
+        );
+
+        return response()->json(['options' => $options]);
     }
 
     /**
@@ -226,7 +280,7 @@ class ProductionStatusController extends Controller
                 $corDisplay = ($row['cor_indicator'] ?? '') === 'COR' ? 'COR' : '-';
 
                 $sheet->setCellValue('A'.$currentRow, $row['no'] ?? ($currentRow - $startRow + 1));
-                $sheet->setCellValue('B'.$currentRow, $row['code'] ?? '-');
+                $sheet->setCellValueExplicit('B'.$currentRow, (string) ($row['code'] ?? '-'), DataType::TYPE_STRING);
                 $sheet->setCellValue('C'.$currentRow, $row['item_name'] ?? '-');
                 $sheet->setCellValue('D'.$currentRow, $row['customer'] ?? '-');
                 $sheet->setCellValue('E'.$currentRow, (int) ($row['po_target'] ?? 0));
@@ -260,6 +314,9 @@ class ProductionStatusController extends Controller
             }
 
             $lastRow = $currentRow - 1;
+
+            // Force Text format on Kode Produksi column (B) to prevent scientific notation / numeric coercion
+            $sheet->getStyle('B'.$startRow.':B'.$lastRow)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
 
             // Number formatting for numeric columns (E, F, and H to R)
             $sheet->getStyle('E'.$startRow.':F'.$lastRow)->getNumberFormat()->setFormatCode('#,##0;(#,##0);"-"');

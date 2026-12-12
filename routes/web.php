@@ -274,6 +274,7 @@ Route::middleware(['auth'])->group(function () {
         // Production Status (Lost Wax Read Model) - accessible with execution or production visibility
         Route::middleware(['permission:access_execution|access_production_visibility|access_auditor_visibility'])->group(function () {
             Route::get('/production-status', [ProductionStatusController::class, 'index'])->name('production-status');
+            Route::get('/production-status/filter-options', [ProductionStatusController::class, 'filterOptions'])->name('production-status.filter-options');
             Route::get('/production-status/trees', [ProductionStatusController::class, 'trees'])->name('production-status.trees');
             Route::get('/production-status/export', [ProductionStatusController::class, 'exportXlsx'])->name('production-status.export');
         });
@@ -389,6 +390,7 @@ Route::middleware(['auth'])->group(function () {
         // Production Status (Sand Casting Read Model)
         Route::middleware(['permission:access_planning|access_production_visibility|access_auditor_visibility'])->group(function () {
             Route::get('/production-status', [\App\Http\Controllers\SandCasting\ProductionStatusController::class, 'index'])->name('production-status.index');
+            Route::get('/production-status/filter-options', [\App\Http\Controllers\SandCasting\ProductionStatusController::class, 'filterOptions'])->name('production-status.filter-options');
             Route::get('/production-status/export', [\App\Http\Controllers\SandCasting\ProductionStatusController::class, 'exportXlsx'])->name('production-status.export');
             Route::get('/production-status/details', [\App\Http\Controllers\SandCasting\ProductionStatusController::class, 'details'])->name('production-status.details');
         });

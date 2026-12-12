@@ -14,6 +14,17 @@
                 <i class="fas fa-file-excel"></i>
                 <span>Download Excel</span>
             </a>
+            @if(!empty($printAll))
+                <a href="{{ route('sand-casting.production-status.index', request()->except(['print_all', 'page'])) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-amber-300 bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold shadow-xs transition-colors">
+                    <i class="fas fa-arrow-left"></i>
+                    <span>Kembali ke Pagination ({{ $totalCount ?? 0 }} Total)</span>
+                </a>
+            @else
+                <a href="{{ route('sand-casting.production-status.index', array_merge(request()->except('page'), ['print_all' => 1])) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold shadow-xs transition-colors" title="Tampilkan seluruh baris hasil filter untuk dicetak">
+                    <i class="fas fa-print text-slate-500"></i>
+                    <span>Print Semua</span>
+                </a>
+            @endif
             <button type="button" onclick="window.print()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-xs transition-colors">
                 <i class="fas fa-print text-slate-500"></i>
                 <span>Print / PDF</span>
@@ -94,19 +105,23 @@
             box-shadow: inset 0 -1px 0 #334155, 0 1px 2px rgba(0,0,0,0.15);
         }
 
-        .production-status-print {
+        .print-only-header {
             display: none !important;
         }
     }
 
-    /* Print / PDF Styles (Aligned with Lost Wax Corporate Format - PRESERVED) */
+    /* Print / PDF Styles (Single Table A4 Landscape) */
     @media print {
-        .production-status-web {
-            display: none !important;
-        }
-        .production-status-print {
+        .print-only-header {
             display: block !important;
         }
+        .table-scroll-container {
+            overflow: visible !important;
+            max-height: none !important;
+            height: auto !important;
+        }
+        .sticky { position: static !important; }
+        .shadow-sm, .shadow-xs, .shadow { box-shadow: none !important; }
 
         html, body {
             display: block !important;
@@ -169,53 +184,77 @@
             line-height: 1.3;
         }
 
-        .ps-table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 7.5px;
-            table-layout: fixed;
+        #scProdStatusTable {
+            width: 100% !important;
+            border-collapse: collapse !important;
+            font-size: 7.5px !important;
+            table-layout: fixed !important;
             font-family: Arial, Helvetica, sans-serif !important;
+            white-space: normal !important;
         }
-        .ps-table th, .ps-table td {
-            border: 0.5px solid #64748b;
-            padding: 2px 1.5px;
-            text-align: center;
-            vertical-align: middle;
-            line-height: 1.15;
+        #scProdStatusTable th, #scProdStatusTable td {
+            border: 0.5px solid #64748b !important;
+            padding: 2px 1.5px !important;
+            text-align: center !important;
+            vertical-align: middle !important;
+            line-height: 1.15 !important;
+            font-size: 7.5px !important;
+            min-width: 0 !important;
         }
-        .ps-table th {
+        #scProdStatusTable th {
             background: #0f172a !important;
             color: #ffffff !important;
-            font-weight: 800;
-            font-size: 7.5px;
+            font-weight: 800 !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
-        .ps-table tbody tr:nth-child(even) {
+        #scProdStatusTable tbody tr:nth-child(even) {
             background-color: #f8fafc !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
-        .ps-table td.left { text-align: left; }
-        .ps-table td.right { text-align: right; }
-        .ps-table td.prod-name { text-align: left; white-space: normal !important; word-wrap: break-word !important; }
-        .ps-cell-green {
+        #scProdStatusTable th:nth-child(1), #scProdStatusTable td:nth-child(1) { width: 7mm !important; }
+        #scProdStatusTable th:nth-child(2), #scProdStatusTable td:nth-child(2) { width: 18mm !important; text-align: left !important; }
+        #scProdStatusTable th:nth-child(3), #scProdStatusTable td:nth-child(3) { width: 58mm !important; text-align: left !important; }
+        #scProdStatusTable th:nth-child(4), #scProdStatusTable td:nth-child(4) { width: 24mm !important; text-align: left !important; }
+        #scProdStatusTable th:nth-child(5), #scProdStatusTable td:nth-child(5) { width: 11mm !important; text-align: right !important; }
+        #scProdStatusTable th:nth-child(6), #scProdStatusTable td:nth-child(6) { width: 11mm !important; text-align: right !important; }
+        #scProdStatusTable th:nth-child(7), #scProdStatusTable td:nth-child(7) { width: 9mm !important; }
+        #scProdStatusTable th:nth-child(8), #scProdStatusTable td:nth-child(8),
+        #scProdStatusTable th:nth-child(10), #scProdStatusTable td:nth-child(10),
+        #scProdStatusTable th:nth-child(12), #scProdStatusTable td:nth-child(12),
+        #scProdStatusTable th:nth-child(14), #scProdStatusTable td:nth-child(14),
+        #scProdStatusTable th:nth-child(16), #scProdStatusTable td:nth-child(16) { width: 10mm !important; text-align: right !important; }
+        #scProdStatusTable th:nth-child(9), #scProdStatusTable td:nth-child(9),
+        #scProdStatusTable th:nth-child(11), #scProdStatusTable td:nth-child(11),
+        #scProdStatusTable th:nth-child(13), #scProdStatusTable td:nth-child(13),
+        #scProdStatusTable th:nth-child(15), #scProdStatusTable td:nth-child(15),
+        #scProdStatusTable th:nth-child(17), #scProdStatusTable td:nth-child(17) { width: 6mm !important; text-align: right !important; }
+        #scProdStatusTable th:nth-child(18), #scProdStatusTable td:nth-child(18) { width: 12mm !important; text-align: right !important; }
+        #scProdStatusTable th:nth-child(19), #scProdStatusTable td:nth-child(19) { width: 16mm !important; }
+        #scProdStatusTable .prod-name-cell {
+            min-width: 0 !important;
+            max-width: none !important;
+            white-space: normal !important;
+            word-wrap: break-word !important;
+        }
+        .cell-physical-active {
             background: #ecfdf5 !important;
             color: #065f46 !important;
-            font-weight: 700;
+            font-weight: 700 !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
-        .ps-cell-gd {
+        .cell-gd-active {
             background: #d1fae5 !important;
             color: #047857 !important;
-            font-weight: 800;
+            font-weight: 800 !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
-        .ps-cell-red {
+        .cell-defect-active {
             color: #dc2626 !important;
-            font-weight: 700;
+            font-weight: 700 !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
@@ -267,9 +306,44 @@
 </style>
 
 {{-- ========================================================================= --}}
-{{-- 1. WEB UI PRESENTATION --}}
+{{-- 1. UNIFIED WEB & PRINT PRESENTATION --}}
 {{-- ========================================================================= --}}
 <div class="production-status-web space-y-3">
+    <!-- Corporate Print Header (Hidden on screen, visible on print) -->
+    <div class="print-only-header print-header">
+        <div class="company">PT. PERONI KARYA SENTRA</div>
+        <div class="title">SAND CASTING &mdash; PRODUCTION STATUS REPORT</div>
+        <div class="subtitle">Physical Gate Custody & Demand Shortage Overview per Production Code</div>
+        <div class="meta">
+            <strong>Printed By:</strong> {{ auth()->user()->name ?? 'System' }} &nbsp;|&nbsp;
+            <strong>Printed At:</strong> {{ now()->format('d/m/Y H:i') }} &nbsp;|&nbsp;
+            <strong>Status Filter:</strong> {{ strtoupper($filters['status'] ?? 'ALL') }} &nbsp;|&nbsp;
+            <strong>Total Records:</strong> {{ count($rows) }} Production Codes
+            @if(!empty($search)) &nbsp;|&nbsp; <strong>Search:</strong> "{{ $search }}" @endif
+            @if(!empty($planningGroups)) &nbsp;|&nbsp; <strong>Kelompok:</strong> {{ implode(', ', $planningGroups) }} @endif
+            @if(!empty($codes)) &nbsp;|&nbsp; <strong>Kode:</strong> {{ implode(', ', $codes) }} @endif
+            @if(!empty($products)) &nbsp;|&nbsp; <strong>Product:</strong> {{ implode(', ', $products) }} @endif
+            @if(!empty($customers)) &nbsp;|&nbsp; <strong>Customer:</strong> {{ implode(', ', $customers) }} @endif
+        </div>
+    </div>
+
+    @if(!empty($printAll))
+        <div class="bg-amber-50 border border-amber-300 text-amber-900 rounded-lg px-4 py-2.5 text-xs flex items-center justify-between no-print">
+            <div>
+                <i class="fas fa-print mr-1.5"></i>
+                <strong>Mode Print Semua Aktif:</strong> Menampilkan seluruh <strong>{{ count($rows) }}</strong> baris hasil filter tanpa pagination.
+            </div>
+            <div class="flex items-center gap-3">
+                <button type="button" onclick="window.print()" class="bg-amber-600 hover:bg-amber-700 text-white font-bold px-3 py-1 rounded text-xs">
+                    Cetak Sekarang
+                </button>
+                <a href="{{ route('sand-casting.production-status.index', request()->except(['print_all', 'page'])) }}" class="text-amber-800 hover:underline font-semibold">
+                    Kembali ke Pagination
+                </a>
+            </div>
+        </div>
+    @endif
+
     <!-- Filter Bar with Search, Column Filter Triggers, and Segmented Tabs (Aligned with Lost Wax) -->
     <div class="bg-white rounded-lg border border-slate-200/90 p-3 shadow-xs no-print">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -277,6 +351,7 @@
             <div class="flex flex-wrap items-center gap-3 flex-1">
                 <form method="GET" action="{{ route('sand-casting.production-status.index') }}" id="searchForm" class="w-full sm:w-auto sm:min-w-[280px] relative">
                     <input type="hidden" name="filter" value="{{ $filter }}">
+                    @if(!empty($perPage) && (int) $perPage !== 50)<input type="hidden" name="per_page" value="{{ $perPage }}">@endif
                     @foreach($planningGroups as $pg)<input type="hidden" name="planning_groups[]" value="{{ $pg }}">@endforeach
                     @foreach($codes as $c)<input type="hidden" name="codes[]" value="{{ $c }}">@endforeach
                     @foreach($products as $p)<input type="hidden" name="products[]" value="{{ $p }}">@endforeach
@@ -319,17 +394,17 @@
 
             <!-- Status Tabs (Lost Wax Segmented Pill Style) -->
             <div class="flex gap-1 bg-slate-100 rounded-lg p-1 shrink-0 self-start md:self-auto">
-                <a href="{{ route('sand-casting.production-status.index', array_merge(request()->query(), ['filter' => 'active'])) }}" 
+                <a href="{{ route('sand-casting.production-status.index', array_merge(request()->except('page'), ['filter' => 'active'])) }}" 
                    class="px-3 py-1 rounded-md text-[10px] font-bold flex items-center gap-1.5 transition-colors {{ ($filter ?? 'active') === 'active' ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-200' }}">
                     <span>ACTIVE</span>
                     <span class="bg-white/20 text-[9px] px-1 rounded-full">{{ $summary['active_count'] ?? 0 }}</span>
                 </a>
-                <a href="{{ route('sand-casting.production-status.index', array_merge(request()->query(), ['filter' => 'completed'])) }}" 
+                <a href="{{ route('sand-casting.production-status.index', array_merge(request()->except('page'), ['filter' => 'completed'])) }}" 
                    class="px-3 py-1 rounded-md text-[10px] font-bold flex items-center gap-1.5 transition-colors {{ ($filter ?? '') === 'completed' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-200' }}">
                     <span>COMPLETED</span>
                     <span class="bg-white/20 text-[9px] px-1 rounded-full">{{ $summary['completed_count'] ?? 0 }}</span>
                 </a>
-                <a href="{{ route('sand-casting.production-status.index', array_merge(request()->query(), ['filter' => 'all'])) }}" 
+                <a href="{{ route('sand-casting.production-status.index', array_merge(request()->except('page'), ['filter' => 'all'])) }}" 
                    class="px-3 py-1 rounded-md text-[10px] font-bold flex items-center gap-1.5 transition-colors {{ ($filter ?? '') === 'all' ? 'bg-slate-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-200' }}">
                     <span>ALL</span>
                     <span class="bg-white/20 text-[9px] px-1 rounded-full">{{ $summary['total_count'] ?? 0 }}</span>
@@ -594,155 +669,34 @@
             </table>
         </div>
     </div>
-</div>
 
-{{-- ========================================================================= --}}
-{{-- 2. PRINT / PDF PRESENTATION (Aligned with Lost Wax Corporate Format) --}}
-{{-- ========================================================================= --}}
-<div class="production-status-print">
-    <!-- Corporate Print Header -->
-    <div class="print-header">
-        <div class="company">PT. PERONI KARYA SENTRA</div>
-        <div class="title">SAND CASTING &mdash; PRODUCTION STATUS REPORT</div>
-        <div class="subtitle">Physical Gate Custody & Demand Shortage Overview per Production Code</div>
-        <div class="meta">
-            <strong>Printed By:</strong> {{ auth()->user()->name ?? 'System' }} &nbsp;|&nbsp;
-            <strong>Printed At:</strong> {{ now()->format('d/m/Y H:i') }} &nbsp;|&nbsp;
-            <strong>Status Filter:</strong> {{ strtoupper($filters['status'] ?? 'ALL') }} &nbsp;|&nbsp;
-            <strong>Total Records:</strong> {{ count($rows) }} Production Codes
-            @if(!empty($search)) &nbsp;|&nbsp; <strong>Search:</strong> "{{ $search }}" @endif
-            @if(!empty($planningGroups)) &nbsp;|&nbsp; <strong>Kelompok:</strong> {{ implode(', ', $planningGroups) }} @endif
-            @if(!empty($codes)) &nbsp;|&nbsp; <strong>Kode:</strong> {{ implode(', ', $codes) }} @endif
-            @if(!empty($products)) &nbsp;|&nbsp; <strong>Product:</strong> {{ implode(', ', $products) }} @endif
-            @if(!empty($customers)) &nbsp;|&nbsp; <strong>Customer:</strong> {{ implode(', ', $customers) }} @endif
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 no-print">
+        <div class="flex flex-wrap items-center gap-3">
+            <div>
+                @if(!empty($paginator))
+                    Menampilkan <strong>{{ $paginator->firstItem() ?? 0 }}&ndash;{{ $paginator->lastItem() ?? 0 }}</strong> dari <strong>{{ $paginator->total() }}</strong> Kode Produksi
+                    (Halaman {{ $paginator->currentPage() }} / {{ $paginator->lastPage() }})
+                @else
+                    {{ count($rows) }} Kode Produksi ditampilkan.
+                @endif
+            </div>
+            @if(empty($printAll))
+                <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                    <span>Baris/hal:</span>
+                    <select onchange="changePerPage(this.value)" class="px-2 py-0.5 border border-slate-300 rounded text-[11px] bg-white text-slate-700 focus:border-amber-500 focus:ring-amber-500">
+                        @foreach([10, 25, 50, 100] as $optPerPage)
+                            <option value="{{ $optPerPage }}" {{ (int) ($perPage ?? 50) === $optPerPage ? 'selected' : '' }}>{{ $optPerPage }}</option>
+                        @endforeach
+                    </select>
+                </label>
+            @endif
         </div>
+        @if(!empty($paginator) && $paginator->hasPages())
+            <div>
+                {!! $paginator->links() !!}
+            </div>
+        @endif
     </div>
-
-    <!-- Print Table (Aligned with Lost Wax Corporate Colgroup & Product Name Wrapping) -->
-    <table class="ps-table">
-        <colgroup>
-            <col style="width: 7mm;">   <!-- No -->
-            <col style="width: 18mm;">  <!-- Kode -->
-            <col style="width: 58mm;">  <!-- Product Name -->
-            <col style="width: 24mm;">  <!-- Customer -->
-            <col style="width: 11mm;">  <!-- PO -->
-            <col style="width: 11mm;">  <!-- Plan -->
-            <col style="width: 9mm;">   <!-- COR -->
-            <col style="width: 10mm;">  <!-- Netto -->
-            <col style="width: 6mm;">   <!-- R -->
-            <col style="width: 10mm;">  <!-- OD -->
-            <col style="width: 6mm;">   <!-- R -->
-            <col style="width: 10mm;">  <!-- CNC -->
-            <col style="width: 6mm;">   <!-- R -->
-            <col style="width: 10mm;">  <!-- Bor -->
-            <col style="width: 6mm;">   <!-- R -->
-            <col style="width: 10mm;">  <!-- QC -->
-            <col style="width: 6mm;">   <!-- R -->
-            <col style="width: 12mm;">  <!-- GD -->
-            <col style="width: 16mm;">  <!-- Status -->
-        </colgroup>
-        <thead>
-            <tr>
-                <th colspan="6" style="border-right: 1px solid #ffffff;">PRODUCTION IDENTITY</th>
-                <th colspan="1" style="background: #78350f !important; border-right: 1px solid #ffffff;">SHORTAGE</th>
-                <th colspan="11" style="background: #020617 !important; border-right: 1px solid #ffffff;">PHYSICAL GATE CUSTODY & DEFECT HANDOVER CHAIN</th>
-                <th colspan="1">STATUS</th>
-            </tr>
-            <tr>
-                <th>No</th>
-                <th style="text-align: left;">Kode</th>
-                <th style="text-align: left;">Product Name</th>
-                <th style="text-align: left;">Customer</th>
-                <th style="text-align: right;">PO</th>
-                <th style="text-align: right; border-right: 1px solid #64748b;">Plan</th>
-                <th style="background: #78350f !important;">COR</th>
-                <th style="text-align: right;">Netto</th>
-                <th style="text-align: right;">R</th>
-                <th style="text-align: right;">OD</th>
-                <th style="text-align: right;">R</th>
-                <th style="text-align: right;">CNC</th>
-                <th style="text-align: right;">R</th>
-                <th style="text-align: right;">Bor</th>
-                <th style="text-align: right;">R</th>
-                <th style="text-align: right;">QC</th>
-                <th style="text-align: right;">R</th>
-                <th style="text-align: right; background: #064e3b !important;">GD</th>
-                <th>Status</th>
-            </tr>
-        </thead>
-        <tbody>
-            @forelse($rows as $row)
-                @php
-                    $rNettoPrint = (int) $row['r_cor'] + (int) $row['r_netto'];
-                @endphp
-                <tr>
-                    <td>{{ $row['no'] }}</td>
-                    <td class="left" style="font-weight: bold; white-space: nowrap;">{{ $row['code'] }}</td>
-                    <td class="left prod-name">
-                        <div style="max-height: 2.3em; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; word-wrap: break-word;">
-                            {{ $row['item_name'] }}
-                        </div>
-                    </td>
-                    <td class="left" style="white-space: nowrap;">{{ $row['customer'] }}</td>
-                    <td class="right" style="font-weight: bold;">{{ number_format($row['po_target']) }}</td>
-                    <td class="right" style="border-right: 1px solid #64748b;">{{ number_format($row['planned_qty']) }}</td>
-                    <td>
-                        @if($row['cor_indicator'] === 'COR')
-                            <span class="ps-badge-cor">COR</span>
-                        @else
-                            -
-                        @endif
-                    </td>
-                    <td class="right {{ $row['netto'] > 0 ? 'ps-cell-green' : '' }}">
-                        {{ $row['netto'] > 0 ? number_format($row['netto']) : '-' }}
-                    </td>
-                    <td class="right {{ $rNettoPrint > 0 ? 'ps-cell-red' : '' }}">
-                        {{ $rNettoPrint > 0 ? number_format($rNettoPrint) : '-' }}
-                    </td>
-                    <td class="right {{ $row['bubut_od'] > 0 ? 'ps-cell-green' : '' }}">
-                        {{ $row['bubut_od'] > 0 ? number_format($row['bubut_od']) : '-' }}
-                    </td>
-                    <td class="right {{ $row['r_od'] > 0 ? 'ps-cell-red' : '' }}">
-                        {{ $row['r_od'] > 0 ? number_format($row['r_od']) : '-' }}
-                    </td>
-                    <td class="right {{ $row['bubut_cnc'] > 0 ? 'ps-cell-green' : '' }}">
-                        {{ $row['bubut_cnc'] > 0 ? number_format($row['bubut_cnc']) : '-' }}
-                    </td>
-                    <td class="right {{ $row['r_cnc'] > 0 ? 'ps-cell-red' : '' }}">
-                        {{ $row['r_cnc'] > 0 ? number_format($row['r_cnc']) : '-' }}
-                    </td>
-                    <td class="right {{ $row['bor'] > 0 ? 'ps-cell-green' : '' }}">
-                        {{ $row['bor'] > 0 ? number_format($row['bor']) : '-' }}
-                    </td>
-                    <td class="right {{ $row['r_bor'] > 0 ? 'ps-cell-red' : '' }}">
-                        {{ $row['r_bor'] > 0 ? number_format($row['r_bor']) : '-' }}
-                    </td>
-                    <td class="right {{ $row['qc'] > 0 ? 'ps-cell-green' : '' }}">
-                        {{ $row['qc'] > 0 ? number_format($row['qc']) : '-' }}
-                    </td>
-                    <td class="right {{ $row['r_qc'] > 0 ? 'ps-cell-red' : '' }}">
-                        {{ $row['r_qc'] > 0 ? number_format($row['r_qc']) : '-' }}
-                    </td>
-                    <td class="right {{ $row['gd'] > 0 ? 'ps-cell-gd' : '' }}">
-                        {{ $row['gd'] > 0 ? number_format($row['gd']) : '-' }}
-                    </td>
-                    <td>
-                        @if($row['status'] === 'COMPLETED')
-                            <span class="ps-badge-completed">COMPLETED</span>
-                        @else
-                            <span class="ps-badge-active">ACTIVE</span>
-                        @endif
-                    </td>
-                </tr>
-            @empty
-                <tr>
-                    <td colspan="19" style="padding: 10px; text-align: center; color: #64748b;">
-                        Tidak ada data Production Status Sand Casting.
-                    </td>
-                </tr>
-            @endforelse
-        </tbody>
-    </table>
 </div>
 
 {{-- ========================================================================= --}}
@@ -769,12 +723,12 @@
     </div>
 </div>
 
-{{-- Excel Dropdowns --}}
+{{-- Dynamic Excel Dropdowns --}}
 @foreach([
-    'planning_groups' => ['title' => 'Filter Kelompok Perencanaan', 'options' => $allPlanningGroups ?? [], 'active' => $planningGroups ?? []],
-    'codes' => ['title' => 'Filter Kode Produksi', 'options' => $allCodes ?? [], 'active' => $codes ?? []],
-    'products' => ['title' => 'Filter Nama Produk', 'options' => $allProducts ?? [], 'active' => $products ?? []],
-    'customers' => ['title' => 'Filter Customer', 'options' => $allCustomers ?? [], 'active' => $customers ?? []],
+    'planning_groups' => ['title' => 'Filter Kelompok Perencanaan', 'active' => $planningGroups ?? []],
+    'codes' => ['title' => 'Filter Kode Produksi', 'active' => $codes ?? []],
+    'products' => ['title' => 'Filter Nama Produk', 'active' => $products ?? []],
+    'customers' => ['title' => 'Filter Customer', 'active' => $customers ?? []],
 ] as $type => $conf)
     <div id="{{ $type }}-filter-dropdown" class="filter-dropdown-menu fixed hidden z-50 bg-white border border-slate-300 rounded-lg shadow-xl p-3 w-64 text-slate-800 text-[11px] no-print">
         <div class="flex items-center justify-between pb-1.5 mb-1.5 border-b border-slate-100">
@@ -792,12 +746,7 @@
             <button type="button" class="text-blue-600 hover:underline" onclick="clearAllOptions('{{ $type }}')">Clear</button>
         </div>
         <div class="max-h-48 overflow-y-auto space-y-0.5 border-t border-b border-slate-100 py-1.5 option-list-container">
-            @foreach($conf['options'] as $opt)
-                <label class="flex items-start gap-2 cursor-pointer py-0.5 px-1 rounded hover:bg-slate-50 option-item">
-                    <input type="checkbox" value="{{ $opt }}" class="option-checkbox rounded border-slate-300 text-amber-600 focus:ring-amber-500" {{ in_array($opt, $conf['active']) ? 'checked' : '' }}>
-                    <span class="option-text font-mono text-slate-700 break-words leading-tight">{{ $opt }}</span>
-                </label>
-            @endforeach
+            <div class="text-slate-400 text-[10px] py-2 text-center">Memuat opsi...</div>
         </div>
         <div class="flex justify-end gap-1.5 pt-2">
             <button type="button" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded font-semibold text-[10px] text-slate-700" onclick="closeAllDropdowns()">Cancel</button>
@@ -1066,6 +1015,24 @@
     }
 
     // Excel Dropdown Functions (Aligned with Lost Wax)
+    const scFilterOptionsEndpoint = @json(route('sand-casting.production-status.filter-options'));
+    const scFilterOptionsCache = {};
+    const scFilterSelectedState = {
+        planning_groups: new Set(@json($planningGroups ?? [])),
+        codes: new Set(@json($codes ?? [])),
+        products: new Set(@json($products ?? [])),
+        customers: new Set(@json($customers ?? []))
+    };
+    const scFilterDebounceTimers = {};
+
+    function changePerPage(val) {
+        const urlParams = new URLSearchParams(window.location.search);
+        urlParams.set('per_page', val);
+        urlParams.delete('page');
+        urlParams.delete('print_all');
+        window.location.href = window.location.pathname + '?' + urlParams.toString();
+    }
+
     function showDropdown(type, button) {
         closeAllDropdowns();
         const dropdown = document.getElementById(type + '-filter-dropdown');
@@ -1083,6 +1050,96 @@
 
         dropdown.style.left = left + 'px';
         dropdown.style.top = top + 'px';
+
+        const searchBox = dropdown.querySelector('.filter-search-box');
+        const currentTerm = searchBox ? searchBox.value.trim() : '';
+        loadScFilterOptions(type, currentTerm);
+    }
+
+    function loadScFilterOptions(type, term) {
+        const dropdown = document.getElementById(type + '-filter-dropdown');
+        const container = dropdown ? dropdown.querySelector('.option-list-container') : null;
+        if (!container) return;
+
+        const cacheKey = type + '::' + term.toLowerCase();
+        if (scFilterOptionsCache[cacheKey]) {
+            renderScFilterOptions(type, container, scFilterOptionsCache[cacheKey]);
+            return;
+        }
+
+        container.innerHTML = '<div class="text-slate-400 text-[10px] py-2 text-center">Memuat opsi...</div>';
+
+        const params = new URLSearchParams(window.location.search);
+        params.set('type', type);
+        params.set('term', term);
+        params.delete('page');
+
+        fetch(scFilterOptionsEndpoint + '?' + params.toString(), {
+            headers: { 'Accept': 'application/json' }
+        })
+        .then(function(res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+        })
+        .then(function(payload) {
+            const opts = Array.isArray(payload.options) ? payload.options : [];
+            scFilterOptionsCache[cacheKey] = opts;
+            renderScFilterOptions(type, container, opts);
+        })
+        .catch(function() {
+            container.innerHTML = '<div class="text-red-500 text-[10px] py-2 text-center">Gagal memuat opsi.</div>';
+        });
+    }
+
+    function renderScFilterOptions(type, container, options) {
+        const selectedSet = scFilterSelectedState[type] || new Set();
+        const merged = [];
+        const seen = new Set();
+
+        selectedSet.forEach(function(val) {
+            if (!seen.has(val)) {
+                seen.add(val);
+                merged.push(val);
+            }
+        });
+        options.forEach(function(val) {
+            if (!seen.has(val)) {
+                seen.add(val);
+                merged.push(val);
+            }
+        });
+
+        container.innerHTML = '';
+        if (merged.length === 0) {
+            container.innerHTML = '<div class="text-slate-400 text-[10px] py-2 text-center">Tidak ada opsi cocok.</div>';
+            return;
+        }
+
+        merged.forEach(function(opt) {
+            const label = document.createElement('label');
+            label.className = 'flex items-start gap-2 cursor-pointer py-0.5 px-1 rounded hover:bg-slate-50 option-item';
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.value = opt;
+            cb.className = 'option-checkbox rounded border-slate-300 text-amber-600 focus:ring-amber-500';
+            cb.checked = selectedSet.has(opt);
+            cb.addEventListener('change', function() {
+                if (this.checked) {
+                    selectedSet.add(opt);
+                } else {
+                    selectedSet.delete(opt);
+                }
+            });
+
+            const span = document.createElement('span');
+            span.className = 'option-text font-mono text-slate-700 break-words leading-tight';
+            span.textContent = opt;
+
+            label.appendChild(cb);
+            label.appendChild(span);
+            container.appendChild(label);
+        });
     }
 
     function closeAllDropdowns() {
@@ -1092,26 +1149,24 @@
     }
 
     function filterDropdownOptions(type, query) {
-        const dropdown = document.getElementById(type + '-filter-dropdown');
-        if (!dropdown) return;
-        const items = dropdown.querySelectorAll('.option-item');
-        const q = query.toLowerCase();
-        items.forEach(function(item) {
-            const text = item.querySelector('.option-text').textContent.toLowerCase();
-            if (text.includes(q)) {
-                item.style.display = 'flex';
-            } else {
-                item.style.display = 'none';
-            }
-        });
+        if (scFilterDebounceTimers[type]) {
+            clearTimeout(scFilterDebounceTimers[type]);
+        }
+        scFilterDebounceTimers[type] = setTimeout(function() {
+            loadScFilterOptions(type, (query || '').trim());
+        }, 250);
     }
 
     function toggleSelectAll(type, checked) {
         const dropdown = document.getElementById(type + '-filter-dropdown');
         if (!dropdown) return;
-        dropdown.querySelectorAll('.option-item').forEach(function(item) {
-            if (item.style.display !== 'none') {
-                item.querySelector('.option-checkbox').checked = checked;
+        const selectedSet = scFilterSelectedState[type] || new Set();
+        dropdown.querySelectorAll('.option-checkbox').forEach(function(cb) {
+            cb.checked = checked;
+            if (checked) {
+                selectedSet.add(cb.value);
+            } else {
+                selectedSet.delete(cb.value);
             }
         });
     }
@@ -1119,6 +1174,8 @@
     function clearAllOptions(type) {
         const dropdown = document.getElementById(type + '-filter-dropdown');
         if (!dropdown) return;
+        const selectedSet = scFilterSelectedState[type] || new Set();
+        selectedSet.clear();
         dropdown.querySelectorAll('.option-checkbox').forEach(function(cb) {
             cb.checked = false;
         });
@@ -1127,19 +1184,13 @@
     }
 
     function applyFilter(type) {
-        const dropdown = document.getElementById(type + '-filter-dropdown');
-        if (!dropdown) return;
-        const checkedValues = [];
-        dropdown.querySelectorAll('.option-checkbox').forEach(function(cb) {
-            if (cb.checked) {
-                checkedValues.push(cb.value);
-            }
-        });
+        const selectedSet = scFilterSelectedState[type] || new Set();
+        const checkedValues = Array.from(selectedSet);
 
         const urlParams = new URLSearchParams(window.location.search);
-        urlParams.delete('page'); // Reset to page 1 on filter apply
+        urlParams.delete('page');
         urlParams.delete(type + '[]');
-        urlParams.delete(type); // fallback check
+        urlParams.delete(type);
 
         if (type === 'planning_groups') { urlParams.delete('planning_group'); urlParams.delete('plan_titles'); urlParams.delete('plan_title'); urlParams.delete('title'); }
         if (type === 'codes') { urlParams.delete('production_code'); urlParams.delete('code'); }
