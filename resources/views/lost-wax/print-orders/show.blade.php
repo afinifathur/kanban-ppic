@@ -26,6 +26,18 @@
             $totalOutstanding = (int) $printOrder->lines->sum('qty_outstanding');
             $totalCompleted = $totalGood + $totalDefect;
             $percentProgress = $totalOrdered > 0 ? min(100, round(($totalCompleted / $totalOrdered) * 100)) : 0;
+
+            $totalWeight = (float) $printOrder->lines->sum(function ($line) {
+                $qty = max(0, (int) ($line->qty_ordered ?? 0));
+                $unitWeight = max(0.0, (float) (optional($line->productionPlan)->weight ?? 0));
+
+                return $qty * $unitWeight;
+            });
+            $roundedTotalWeight = round($totalWeight, 2);
+            $hasWeightFraction = abs($roundedTotalWeight - round($roundedTotalWeight, 0)) >= 0.005;
+            $formattedTotalWeight = $hasWeightFraction
+                ? number_format($roundedTotalWeight, 2)
+                : number_format($roundedTotalWeight, 0);
             
             $statusClass = match($printOrder->status) {
                 'DRAFT' => 'bg-slate-100 text-slate-700 border-slate-300',
@@ -62,7 +74,7 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6 text-sm">
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-6 text-sm">
                 <div>
                     <span class="block text-xs font-bold text-slate-400 uppercase">Tanggal Cetak</span>
                     <span class="font-bold text-slate-700">{{ $printOrder->scheduled_date ? $printOrder->scheduled_date->format('d F Y') : '-' }}</span>
@@ -78,6 +90,10 @@
                 <div>
                     <span class="block text-xs font-bold text-slate-400 uppercase">Total Baris Item</span>
                     <span class="font-bold text-slate-700">{{ $totalItems }} item</span>
+                </div>
+                <div>
+                    <span class="block text-xs font-bold text-slate-400 uppercase">Total Berat</span>
+                    <span class="font-bold text-slate-700">{{ $formattedTotalWeight }} kg</span>
                 </div>
             </div>
         </div>

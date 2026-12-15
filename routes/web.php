@@ -220,6 +220,13 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/layer-control-reports/{report}', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'show'])->name('layer-control-reports.show');
             Route::get('/layer-control-reports/{report}/print', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'print'])->name('layer-control-reports.print');
 
+            // Daftar Produk Siap Oven (Phase 2 & 3)
+            Route::get('/oven-batches', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'index'])->name('oven-batches.index');
+            Route::post('/oven-batches/preview', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'preview'])->name('oven-batches.preview');
+            Route::post('/oven-batches/confirm', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'confirm'])->name('oven-batches.confirm');
+            Route::get('/oven-batches/{batch}', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'show'])->name('oven-batches.show');
+            Route::get('/oven-batches/{batch}/print', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'print'])->name('oven-batches.print');
+
             // Antrean & Dokumen Barang Siap Oven
             Route::get('/reports/ready-for-oven', [\App\Http\Controllers\LostWax\ReadyForOvenController::class, 'index'])->name('reports.ready-for-oven.index');
             Route::get('/reports/ready-for-oven/print', [\App\Http\Controllers\LostWax\ReadyForOvenController::class, 'print'])->name('reports.ready-for-oven.print');
