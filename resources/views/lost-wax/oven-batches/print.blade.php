@@ -265,13 +265,10 @@
     </style>
 </head>
 <body>
+    @include('lost-wax.oven-batches._partials.split-display-groups')
     @php
         $hasOfficialLogo = file_exists(public_path('assets/img/logo-peroni.png'));
-        $catLetters = [
-            \App\Models\LostWaxOvenBatchItem::CATEGORY_FITTING => 'A',
-            \App\Models\LostWaxOvenBatchItem::CATEGORY_FLANGE_STAINLESS => 'B',
-            \App\Models\LostWaxOvenBatchItem::CATEGORY_FLANGE_BESI => 'C',
-        ];
+        $splitDisplay = lwOvenBatchSplitDisplayGroups($snapshotData['categories'] ?? []);
     @endphp
 
     <div class="no-print">
@@ -317,7 +314,7 @@
             </tr>
         </table>
 
-        @foreach($snapshotData['categories'] as $catKey => $cat)
+        @foreach($splitDisplay['groups'] as $catKey => $cat)
             <table class="data-table">
                 <colgroup>
                     <col style="width: 7.5mm;">
@@ -334,7 +331,7 @@
                 </colgroup>
                 <thead>
                     <tr>
-                        <th colspan="11" class="cat-banner">{{ $catLetters[$catKey] ?? '' }}. {{ $cat['label'] }}</th>
+                        <th colspan="11" class="cat-banner">{{ $cat['letter'] }}. {{ $cat['label'] }}</th>
                     </tr>
                     <tr class="col-header">
                         <th>NO</th>
@@ -417,12 +414,12 @@
                                     <td class="text-right font-mono">{{ number_format($snapshotData['summary']['fitting_pcs']) }}</td>
                                 </tr>
                                 <tr>
-                                    <td>FLANGE SS</td>
+                                    <td>FL SS</td>
                                     <td class="text-right font-mono">{{ number_format($snapshotData['summary']['flange_ss_tanjek']) }}</td>
                                     <td class="text-right font-mono">{{ number_format($snapshotData['summary']['flange_ss_pcs']) }}</td>
                                 </tr>
                                 <tr>
-                                    <td>FLANGE BESI</td>
+                                    <td>FL BESI</td>
                                     <td class="text-right font-mono">{{ number_format($snapshotData['summary']['flange_besi_tanjek']) }}</td>
                                     <td class="text-right font-mono">{{ number_format($snapshotData['summary']['flange_besi_pcs']) }}</td>
                                 </tr>

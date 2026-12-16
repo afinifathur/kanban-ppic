@@ -277,9 +277,11 @@ class OvenBatchPhase2UiTest extends TestCase
         $response->assertSee('FIT-P2');
         $response->assertSee('FLSS-P1');
         $response->assertSee('FLBS-P1');
-        $response->assertSee('FITTING');
-        $response->assertSee('FLANGE STAINLESS STEEL');
-        $response->assertSee('FLANGE BESI');
+        $response->assertSee('A. FITTING 304');
+        $response->assertSee('B. FITTING 316');
+        $response->assertSee('C. FLANGE 304');
+        $response->assertSee('D. FLANGE 316');
+        $response->assertSee('E. FLANGE BESI');
         $response->assertSee('Catatan preview uji');
 
         // Total tanjek = 3 (1 multi-alloc + 1 FL SS + 1 FL Besi), Total PCS = 50 + 24 + 12 = 86

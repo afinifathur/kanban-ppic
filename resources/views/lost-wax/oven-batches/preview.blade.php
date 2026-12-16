@@ -14,6 +14,10 @@
 @endsection
 
 @section('content')
+    @include('lost-wax.oven-batches._partials.split-display-groups')
+    @php
+        $splitDisplay = lwOvenBatchSplitDisplayGroups($previewData['categories'] ?? []);
+    @endphp
     <div class="p-2 md:p-4 h-full overflow-y-auto space-y-6">
 
         @if(!empty($previewData['category_anomalies']))
@@ -75,21 +79,13 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-100">
-                        <tr>
-                            <td class="px-3 py-2 font-semibold text-slate-800">FITTING</td>
-                            <td class="px-3 py-2 text-right font-mono">{{ number_format($previewData['summary']['fitting_tanjek']) }}</td>
-                            <td class="px-3 py-2 text-right font-mono">{{ number_format($previewData['summary']['fitting_pcs']) }}</td>
-                        </tr>
-                        <tr>
-                            <td class="px-3 py-2 font-semibold text-slate-800">FLANGE STAINLESS STEEL</td>
-                            <td class="px-3 py-2 text-right font-mono">{{ number_format($previewData['summary']['flange_ss_tanjek']) }}</td>
-                            <td class="px-3 py-2 text-right font-mono">{{ number_format($previewData['summary']['flange_ss_pcs']) }}</td>
-                        </tr>
-                        <tr>
-                            <td class="px-3 py-2 font-semibold text-slate-800">FLANGE BESI</td>
-                            <td class="px-3 py-2 text-right font-mono">{{ number_format($previewData['summary']['flange_besi_tanjek']) }}</td>
-                            <td class="px-3 py-2 text-right font-mono">{{ number_format($previewData['summary']['flange_besi_pcs']) }}</td>
-                        </tr>
+                        @foreach($splitDisplay['groups'] as $grp)
+                            <tr>
+                                <td class="px-3 py-2 font-semibold text-slate-800">{{ $grp['letter'] }}. {{ $grp['label'] }}</td>
+                                <td class="px-3 py-2 text-right font-mono">{{ number_format($grp['tanjek_total']) }}</td>
+                                <td class="px-3 py-2 text-right font-mono">{{ number_format($grp['pcs_total']) }}</td>
+                            </tr>
+                        @endforeach
                         <tr class="bg-slate-100 font-bold text-slate-900">
                             <td class="px-3 py-2">TOTAL</td>
                             <td class="px-3 py-2 text-right font-mono">{{ number_format($previewData['summary']['total_tanjek']) }}</td>
@@ -100,11 +96,11 @@
             </div>
         </div>
 
-        <!-- Tiga Tabel Kategori -->
-        @foreach($previewData['categories'] as $idx => $cat)
+        <!-- Kelompok Kategori & Material (A-E) -->
+        @foreach($splitDisplay['groups'] as $idx => $cat)
             <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
                 <div class="px-5 py-3 bg-slate-800 text-white flex items-center justify-between">
-                    <h3 class="text-xs font-bold uppercase tracking-wider">{{ $cat['label'] }}</h3>
+                    <h3 class="text-xs font-bold uppercase tracking-wider">{{ $cat['letter'] }}. {{ $cat['label'] }}</h3>
                     <div class="text-xs font-mono">
                         Tanjek: <span class="font-bold">{{ number_format($cat['tanjek_total']) }}</span> &bull;
                         Total PCS: <span class="font-bold">{{ number_format($cat['pcs_total']) }}</span>
