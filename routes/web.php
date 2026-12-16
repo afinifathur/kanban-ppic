@@ -362,6 +362,9 @@ Route::middleware(['auth'])->group(function () {
         // Defect Recording Routes (Admin PPIC)
         Route::prefix('defects')->name('defects.')->group(function () {
             Route::get('/', [\App\Http\Controllers\SandCasting\DefectRecordingController::class, 'index'])->name('index');
+            Route::get('/mobile', [\App\Http\Controllers\SandCasting\DefectRecordingController::class, 'mobile'])->name('mobile');
+            Route::get('/lookup-ktr/{travelerNumber}', [\App\Http\Controllers\SandCasting\DefectRecordingController::class, 'lookupKtr'])->name('lookup-ktr');
+            Route::post('/{execution}/mobile-submit', [\App\Http\Controllers\SandCasting\DefectRecordingController::class, 'submitMobile'])->name('mobile-submit');
             Route::post('/{execution}/record', [\App\Http\Controllers\SandCasting\DefectRecordingController::class, 'record'])->name('record');
             Route::post('/{execution}/add', [\App\Http\Controllers\SandCasting\DefectRecordingController::class, 'add'])->name('add');
             Route::post('/{execution}/adjust', [\App\Http\Controllers\SandCasting\DefectRecordingController::class, 'adjust'])->name('adjust');

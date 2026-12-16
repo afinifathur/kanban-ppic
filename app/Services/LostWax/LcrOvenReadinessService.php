@@ -143,11 +143,20 @@ class LcrOvenReadinessService
                 || $tree->scanEvents->where('stage', 'oven')->where('result', 'success')->isNotEmpty();
 
             if ($hasActiveOven) {
+                $stageKey = strtolower(trim((string) ($tree->current_stage ?? '')));
+                $reason = match ($stageKey) {
+                    'oven' => 'Sudah masuk tahap oven, belum mencapai Siap Cor.',
+                    'siap_cor' => 'Sudah selesai oven dan mencapai tahap Siap Cor.',
+                    'completed' => 'Proses produksi sudah selesai.',
+                    'hasil_cor' => 'Sudah masuk tahap hasil cor.',
+                    default => 'Sudah memiliki riwayat oven berhasil.',
+                };
+
                 $blockingItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
                     'current_stage' => $tree->current_stage ?? 'oven',
-                    'reason' => 'Sudah masuk tahap oven.',
+                    'reason' => $reason,
                 ];
 
                 continue;

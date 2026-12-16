@@ -298,7 +298,8 @@ class SandCastingStageExecutionService
         int $defectQty,
         ?int $adminId = null,
         ?string $notes = null,
-        ?string $inspectionDate = null
+        ?string $inspectionDate = null,
+        ?string $idempotencyKey = null
     ): SandCastingStageExecution {
         $resolvedAdminId = $adminId ?? auth()->id();
         if (! $resolvedAdminId) {
@@ -309,7 +310,9 @@ class SandCastingStageExecutionService
             throw new InvalidArgumentException("User Admin dengan ID {$resolvedAdminId} tidak ditemukan.");
         }
 
-        return DB::transaction(function () use ($executionOrId, $defectQty, $resolvedAdminId, $notes, $inspectionDate) {
+        $trimmedKey = $idempotencyKey !== null && trim($idempotencyKey) !== '' ? trim($idempotencyKey) : null;
+
+        return DB::transaction(function () use ($executionOrId, $defectQty, $resolvedAdminId, $notes, $inspectionDate, $trimmedKey) {
             $executionId = $executionOrId instanceof SandCastingStageExecution ? $executionOrId->id : (int) $executionOrId;
 
             $execution = SandCastingStageExecution::where('id', $executionId)
@@ -328,6 +331,23 @@ class SandCastingStageExecutionService
 
             // Final Quality Lock Guard: Ensure stage quality is not locked
             $this->assertStageQualityNotLocked($execution, $line);
+
+            if ($trimmedKey !== null) {
+                $existingLog = \App\Models\SandCastingStageExecutionDefectLog::where('idempotency_key', $trimmedKey)
+                    ->first();
+
+                if ($existingLog) {
+                    if ((int) $existingLog->sand_casting_stage_execution_id !== (int) $execution->id) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan pada eksekusi KTR lain.");
+                    }
+
+                    if ((int) $existingLog->added_qty !== $defectQty) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan sebelumnya dengan kuantitas yang berbeda ({$existingLog->added_qty} PCS).");
+                    }
+
+                    return $execution->load(['castingResultLine', 'operator', 'defectEnteredBy', 'defectLogs.user']);
+                }
+            }
 
             if ($execution->status === SandCastingStageExecution::STATUS_CONFIRMED) {
                 throw new InvalidArgumentException("Eksekusi checkpoint {$execution->checkpoint_code} sudah berstatus CONFIRMED dan tidak dapat diubah. Gunakan fitur tambah defect untuk mencatat penambahan.");
@@ -370,17 +390,230 @@ class SandCastingStageExecutionService
             $execution->save();
 
             // Create initial defect audit log (0 -> defectQty)
-            $execution->defectLogs()->create([
-                'added_qty' => $defectQty,
-                'previous_total' => 0,
-                'new_total' => $defectQty,
-                'user_id' => $resolvedAdminId,
-                'is_system_action' => false,
-                'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : null,
-            ]);
+            try {
+                $execution->defectLogs()->create([
+                    'added_qty' => $defectQty,
+                    'previous_total' => 0,
+                    'new_total' => $defectQty,
+                    'user_id' => $resolvedAdminId,
+                    'is_system_action' => false,
+                    'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : null,
+                    'idempotency_key' => $trimmedKey,
+                ]);
+            } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+                if ($trimmedKey !== null) {
+                    $racedLog = \App\Models\SandCastingStageExecutionDefectLog::where('idempotency_key', $trimmedKey)->first();
+                    if ($racedLog && (int) $racedLog->sand_casting_stage_execution_id === (int) $execution->id && (int) $racedLog->added_qty === $defectQty) {
+                        return $execution->fresh(['castingResultLine', 'operator', 'defectEnteredBy', 'defectLogs.user']);
+                    }
+                    if ($racedLog && (int) $racedLog->sand_casting_stage_execution_id !== (int) $execution->id) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan pada eksekusi KTR lain.");
+                    }
+                }
+                throw new InvalidArgumentException('Konflik idempotency key: request pencatatan telah diproses secara bersamaan.');
+            }
 
             return $execution->load(['castingResultLine', 'operator', 'defectEnteredBy', 'defectLogs.user']);
         });
+    }
+
+    /**
+     * Mobile Defect Recording entry point: accepts delta adjustment_qty, enforces parent/row locks,
+     * optimistic concurrency (expected_current_defect_qty), idempotency, and delegates to
+     * recordDefectQty() or adjustDefectQty().
+     *
+     * @return array<string, mixed>
+     */
+    public function submitMobileDefectDelta(
+        int|SandCastingStageExecution $executionOrId,
+        int $adjustmentQty,
+        ?int $expectedCurrentDefectQty = null,
+        ?int $adminId = null,
+        ?string $notes = null,
+        ?string $inspectionDate = null,
+        ?string $idempotencyKey = null,
+        ?string $expectedTravelerNumber = null,
+        ?string $expectedStage = null
+    ): array {
+        $resolvedAdminId = $adminId ?? auth()->id();
+        if (! $resolvedAdminId) {
+            throw new InvalidArgumentException('Admin ID wajib diisi atau user harus terautentikasi.');
+        }
+
+        if (! User::where('id', $resolvedAdminId)->exists()) {
+            throw new InvalidArgumentException("User Admin dengan ID {$resolvedAdminId} tidak ditemukan.");
+        }
+
+        $trimmedKey = $idempotencyKey !== null && trim($idempotencyKey) !== '' ? trim($idempotencyKey) : null;
+
+        return DB::transaction(function () use (
+            $executionOrId,
+            $adjustmentQty,
+            $expectedCurrentDefectQty,
+            $resolvedAdminId,
+            $notes,
+            $inspectionDate,
+            $trimmedKey,
+            $expectedTravelerNumber,
+            $expectedStage
+        ) {
+            $executionId = $executionOrId instanceof SandCastingStageExecution ? $executionOrId->id : (int) $executionOrId;
+
+            $execution = SandCastingStageExecution::where('id', $executionId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $execution) {
+                throw new InvalidArgumentException("Eksekusi dengan ID {$executionId} tidak ditemukan.");
+            }
+
+            $line = $execution->castingResultLine()->lockForUpdate()->first();
+            if (! $line) {
+                throw new InvalidArgumentException('KTR terkait eksekusi ini tidak ditemukan.');
+            }
+
+            if ($expectedTravelerNumber !== null && trim($expectedTravelerNumber) !== '') {
+                if (strtoupper(trim($expectedTravelerNumber)) !== strtoupper(trim((string) $line->traveler_number))) {
+                    throw new InvalidArgumentException("Nomor KTR '{$expectedTravelerNumber}' tidak sesuai dengan eksekusi yang dipilih ({$line->traveler_number}).");
+                }
+            }
+
+            if ($expectedStage !== null && trim($expectedStage) !== '') {
+                $canonicalExpectedStage = SandCastingStageAuthorizationService::normalizeStage($expectedStage);
+                if (! $canonicalExpectedStage || $canonicalExpectedStage !== $execution->stage) {
+                    throw new InvalidArgumentException("Tahap '{$expectedStage}' tidak sesuai dengan tahap eksekusi KTR ({$execution->stage}).");
+                }
+            }
+
+            $this->assertStageQualityNotLocked($execution, $line);
+
+            if ($trimmedKey !== null) {
+                $existingLog = \App\Models\SandCastingStageExecutionDefectLog::where('idempotency_key', $trimmedKey)
+                    ->first();
+
+                if ($existingLog) {
+                    if ((int) $existingLog->sand_casting_stage_execution_id !== (int) $execution->id) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan pada eksekusi KTR lain.");
+                    }
+
+                    if ((int) $existingLog->added_qty !== $adjustmentQty) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan sebelumnya dengan kuantitas yang berbeda ({$existingLog->added_qty} PCS).");
+                    }
+
+                    $line->load('stageExecutions');
+
+                    return [
+                        'execution' => $execution->load(['castingResultLine', 'operator', 'defectEnteredBy', 'defectLogs.user']),
+                        'action' => 'IDEMPOTENT_REPLAY',
+                        'no_change' => false,
+                        'previous_defect_qty' => (int) $existingLog->previous_total,
+                        'delta_qty' => (int) $existingLog->added_qty,
+                        'new_defect_qty' => (int) $existingLog->new_total,
+                        'effective_input_qty' => $this->quantityResolver->resolveEffectiveInputQty($line, $execution->stage),
+                        'effective_good_qty' => $this->quantityResolver->resolveEffectiveGoodQty($line, $execution->stage),
+                        'downstream_warnings' => $this->collectDownstreamMismatchWarnings($line, $execution->stage),
+                    ];
+                }
+            }
+
+            $actualCurrentDefect = (int) $execution->defect_qty;
+            if ($expectedCurrentDefectQty !== null && $actualCurrentDefect !== $expectedCurrentDefectQty) {
+                throw new \RuntimeException(
+                    "Data defect pada KTR {$line->traveler_number} ({$execution->stage}) telah berubah dari {$expectedCurrentDefectQty} menjadi {$actualCurrentDefect} PCS oleh admin lain. Muat ulang data KTR sebelum menyimpan.",
+                    409
+                );
+            }
+
+            if ($execution->status === SandCastingStageExecution::STATUS_WAITING_DEFECT) {
+                if ($adjustmentQty < 0) {
+                    throw new InvalidArgumentException('Pencatatan defect awal tidak boleh bernilai negatif.');
+                }
+
+                $updated = $this->recordDefectQty(
+                    executionOrId: $execution,
+                    defectQty: $adjustmentQty,
+                    adminId: $resolvedAdminId,
+                    notes: $notes,
+                    inspectionDate: $inspectionDate,
+                    idempotencyKey: $trimmedKey
+                );
+                $action = 'INITIAL_RECORD';
+                $noChange = false;
+            } elseif (in_array($execution->status, [SandCastingStageExecution::STATUS_WAITING_QC, SandCastingStageExecution::STATUS_CONFIRMED], true)) {
+                if ($adjustmentQty === 0) {
+                    $line->load('stageExecutions');
+
+                    return [
+                        'execution' => $execution->load(['castingResultLine', 'operator', 'defectEnteredBy', 'defectLogs.user']),
+                        'action' => 'NO_CHANGE',
+                        'no_change' => true,
+                        'previous_defect_qty' => $actualCurrentDefect,
+                        'delta_qty' => 0,
+                        'new_defect_qty' => $actualCurrentDefect,
+                        'effective_input_qty' => $this->quantityResolver->resolveEffectiveInputQty($line, $execution->stage),
+                        'effective_good_qty' => $this->quantityResolver->resolveEffectiveGoodQty($line, $execution->stage),
+                        'downstream_warnings' => $this->collectDownstreamMismatchWarnings($line, $execution->stage),
+                    ];
+                }
+
+                $updated = $this->adjustDefectQty(
+                    executionOrId: $execution,
+                    adjustmentQty: $adjustmentQty,
+                    adminId: $resolvedAdminId,
+                    notes: $notes,
+                    idempotencyKey: $trimmedKey
+                );
+                $action = 'ADJUST';
+                $noChange = false;
+            } else {
+                throw new InvalidArgumentException("Eksekusi checkpoint {$execution->checkpoint_code} berada dalam status tidak valid ({$execution->status}).");
+            }
+
+            $line->load('stageExecutions');
+
+            return [
+                'execution' => $updated,
+                'action' => $action,
+                'no_change' => $noChange,
+                'previous_defect_qty' => $actualCurrentDefect,
+                'delta_qty' => $adjustmentQty,
+                'new_defect_qty' => (int) $updated->defect_qty,
+                'effective_input_qty' => $this->quantityResolver->resolveEffectiveInputQty($line, $updated->stage),
+                'effective_good_qty' => $this->quantityResolver->resolveEffectiveGoodQty($line, $updated->stage),
+                'downstream_warnings' => $this->collectDownstreamMismatchWarnings($line, $updated->stage),
+            ];
+        });
+    }
+
+    /**
+     * Collect non-blocking warnings if upstream defect adjustment caused downstream recorded defects
+     * to exceed the downstream effective input quantity. Does NOT mutate downstream defects.
+     *
+     * @return array<int, string>
+     */
+    protected function collectDownstreamMismatchWarnings(SandCastingCastingResultLine $line, string $currentStage): array
+    {
+        $currentOrder = SandCastingQuantityResolverService::STAGE_ORDER[SandCastingQuantityResolverService::normalizeStageName($currentStage) ?? $currentStage] ?? 99;
+        $warnings = [];
+
+        foreach ($line->stageExecutions as $exec) {
+            $execStage = SandCastingQuantityResolverService::normalizeStageName($exec->stage);
+            if ($execStage === null) {
+                continue;
+            }
+            $execOrder = SandCastingQuantityResolverService::STAGE_ORDER[$execStage] ?? 99;
+            if ($execOrder <= $currentOrder) {
+                continue;
+            }
+
+            $effInput = $this->quantityResolver->resolveEffectiveInputQty($line, $execStage);
+            if ((int) $exec->defect_qty > $effInput) {
+                $stageLabel = strtoupper(str_replace('_', ' ', $execStage));
+                $warnings[] = "Perhatian: Defect tahap {$stageLabel} ({$exec->defect_qty} PCS) kini melebihi effective input ({$effInput} PCS) setelah koreksi hulu.";
+            }
+        }
+
+        return $warnings;
     }
 
     /**

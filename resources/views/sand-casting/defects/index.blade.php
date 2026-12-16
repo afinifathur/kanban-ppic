@@ -9,7 +9,14 @@
             </h1>
             <p class="text-slate-500 text-[11px]">Pencatatan & penambahan kumulatif defect Sand Casting</p>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+            @if(app(\App\Services\SandCasting\SandCastingStageAuthorizationService::class)->canRecordDefect(auth()->user()))
+                <a href="{{ route('sand-casting.defects.mobile') }}" target="_blank" rel="noopener noreferrer"
+                    class="bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 font-bold px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition">
+                    <i class="fas fa-mobile-alt text-amber-600"></i>
+                    Mobile Defect Scanner
+                </a>
+            @endif
             <a href="{{ route('sand-casting.qc-defects.index') }}" class="bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 font-bold px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition">
                 <i class="fas fa-microscope text-blue-600"></i>
                 Verifikasi QC
