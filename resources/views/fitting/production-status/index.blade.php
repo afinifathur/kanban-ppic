@@ -92,42 +92,206 @@
             box-shadow: inset 0 -1px 0 #334155, 0 1px 2px rgba(0,0,0,0.15);
         }
 
-        .production-status-print {
+        .print-only-header {
             display: none !important;
         }
     }
 
     @media print {
-        .production-status-web, .no-print {
-            display: none !important;
+        @page {
+            size: A4 landscape;
+            margin: 5mm;
         }
-        .production-status-print {
-            display: block !important;
-        }
+
         html, body {
-            background: white !important;
+            display: block !important;
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
             font-family: Arial, Helvetica, sans-serif !important;
         }
-        .ps-table {
-            width: 100%;
-            border-collapse: collapse;
+
+        body > aside,
+        body > main > header,
+        .no-print {
+            display: none !important;
+        }
+
+        body > main,
+        body > main > div {
+            display: block !important;
+            width: 100% !important;
+            max-width: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            overflow: visible !important;
+        }
+
+        .production-status-web {
+            padding-bottom: 0 !important;
+        }
+
+        .print-only-header {
+            display: block !important;
+            text-align: left;
+            margin-bottom: 3mm;
+            padding-bottom: 2mm;
+            border-bottom: 1.5px solid #0f172a;
+        }
+        .print-only-header .company {
+            font-size: 8.5px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            color: #475569;
+            text-transform: uppercase;
+            margin: 0;
+        }
+        .print-only-header .title {
+            font-size: 13px;
+            font-weight: 800;
+            color: #0f172a;
+            margin: 1mm 0 0.5mm 0;
+        }
+        .print-only-header .subtitle {
             font-size: 8px;
+            color: #64748b;
+            margin: 0;
         }
-        .ps-table th, .ps-table td {
-            border: 0.5px solid #64748b;
-            padding: 3px 2px;
-            text-align: center;
+        .print-only-header .meta {
+            font-size: 7.5px;
+            color: #334155;
+            background: #f8fafc;
+            padding: 1.5mm 2.5mm;
+            border: 0.5px solid #cbd5e1;
+            border-radius: 2px;
+            margin-top: 1.5mm;
+            line-height: 1.3;
         }
-        .ps-table th {
+
+        .table-scroll-container {
+            max-height: none !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+        }
+
+        #fittingProdStatusTable {
+            width: 100% !important;
+            border-collapse: collapse !important;
+            table-layout: fixed !important;
+            font-size: 7.5px !important;
+            font-family: Arial, Helvetica, sans-serif !important;
+        }
+
+        #fittingProdStatusTable th,
+        #fittingProdStatusTable td {
+            border: 0.5px solid #64748b !important;
+            padding: 2.5px 2px !important;
+            vertical-align: middle !important;
+            line-height: 1.2 !important;
+            font-size: 7.5px !important;
+            min-width: 0 !important;
+            max-width: none !important;
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            word-wrap: break-word !important;
+            overflow-wrap: break-word !important;
+        }
+
+        #fittingProdStatusTable thead {
+            display: table-header-group !important;
+        }
+
+        #fittingProdStatusTable tr {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+        }
+
+        #fittingProdStatusTable thead th {
             background: #0f172a !important;
-            color: #fff !important;
+            color: #ffffff !important;
+            font-weight: 800 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
+        #fittingProdStatusTable tbody tr:nth-child(even) {
+            background-color: #f8fafc !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
+        /* 20 printable columns summing to 100.0% of A4 Landscape width */
+        #fittingProdStatusTable col:nth-child(1)  { width: 2.5% !important; }
+        #fittingProdStatusTable col:nth-child(2)  { width: 8.0% !important; }
+        #fittingProdStatusTable col:nth-child(3)  { width: 8.0% !important; }
+        #fittingProdStatusTable col:nth-child(4)  { width: 16.5% !important; }
+        #fittingProdStatusTable col:nth-child(5)  { width: 4.5% !important; }
+        #fittingProdStatusTable col:nth-child(6)  { width: 4.5% !important; }
+        #fittingProdStatusTable col:nth-child(7)  { width: 6.0% !important; }
+        #fittingProdStatusTable col:nth-child(8),
+        #fittingProdStatusTable col:nth-child(10),
+        #fittingProdStatusTable col:nth-child(12),
+        #fittingProdStatusTable col:nth-child(14),
+        #fittingProdStatusTable col:nth-child(16) { width: 4.0% !important; }
+        #fittingProdStatusTable col:nth-child(9),
+        #fittingProdStatusTable col:nth-child(11),
+        #fittingProdStatusTable col:nth-child(13),
+        #fittingProdStatusTable col:nth-child(15),
+        #fittingProdStatusTable col:nth-child(17) { width: 2.6% !important; }
+        #fittingProdStatusTable col:nth-child(18) { width: 5.0% !important; }
+        #fittingProdStatusTable col:nth-child(19) { width: 5.0% !important; }
+        #fittingProdStatusTable col:nth-child(20) { width: 7.0% !important; }
+
+        #fittingProdStatusTable .prod-name-cell {
+            min-width: 0 !important;
+            max-width: none !important;
+            white-space: normal !important;
+            font-size: 7.5px !important;
+        }
+
+        .cell-wip-active {
+            background: #eff6ff !important;
+            color: #1e40af !important;
+            font-weight: 700 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .cell-gd-active {
+            background: #d1fae5 !important;
+            color: #047857 !important;
+            font-weight: 800 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .cell-defect-active {
+            color: #dc2626 !important;
+            font-weight: 700 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
         }
     }
 </style>
 
 <div class="production-status-web space-y-3 pb-8">
+    <div class="print-only-header">
+        <div class="company">PT. PERONI KARYA SENTRA</div>
+        <div class="title">FITTING &mdash; PRODUCTION STATUS REPORT</div>
+        <div class="subtitle">Laporan Posisi Fisik PFKTR, WIP Departemen &amp; Rekap Defect per Kode Produksi</div>
+        <div class="meta">
+            <strong>Dicetak Oleh:</strong> {{ auth()->user()->name ?? 'System' }} &nbsp;|&nbsp;
+            <strong>Tanggal Cetak:</strong> {{ now()->format('d/m/Y H:i') }} &nbsp;|&nbsp;
+            <strong>Status:</strong> {{ strtoupper($filters['tab']) }} &nbsp;|&nbsp;
+            <strong>Line:</strong> {{ $filters['line'] ? ($lines[$filters['line']] ?? $filters['line']) : 'Semua Line' }}
+            @if(!empty($filters['planning_groups'])) &nbsp;|&nbsp; <strong>Kelompok:</strong> {{ implode(', ', $filters['planning_groups']) }} @endif
+            @if(!empty($filters['search'])) &nbsp;|&nbsp; <strong>Cari:</strong> "{{ $filters['search'] }}" @endif
+            &nbsp;|&nbsp; <strong>Jumlah Baris:</strong> {{ $filters['tab'] === 'non_spk' ? $non_spk_rows->count() : $rows->count() }}
+        </div>
+    </div>
+
     {{-- 1. KPI SUMMARY CARDS --}}
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 no-print">
         <div class="bg-white rounded-lg border border-slate-200 p-2.5 shadow-xs flex items-center justify-between">
             <div>
                 <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">SPK AKTIF</p>
@@ -170,7 +334,7 @@
     </div>
 
     {{-- 2. TABS & FILTER BAR --}}
-    <div class="bg-white rounded-lg border border-slate-200 shadow-xs p-3 space-y-3">
+    <div class="bg-white rounded-lg border border-slate-200 shadow-xs p-3 space-y-3 no-print">
         {{-- Status Tabs --}}
         <div class="flex items-center justify-between border-b border-slate-200 pb-2">
             <div class="flex items-center gap-1.5 overflow-x-auto">
@@ -210,7 +374,7 @@
             <input type="hidden" name="tab" value="{{ $filters['tab'] }}">
 
             {{-- Line Filter --}}
-            <div class="sm:col-span-3">
+            <div class="sm:col-span-2">
                 <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Line Fitting</label>
                 <select name="line" class="w-full text-xs rounded border-slate-300 py-1.5 px-2 focus:ring-emerald-500 focus:border-emerald-500">
                     <option value="">Semua Line</option>
@@ -220,8 +384,19 @@
                 </select>
             </div>
 
+            {{-- Kelompok Perencanaan Filter --}}
+            <div class="sm:col-span-2">
+                <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Kelompok</label>
+                <select name="planning_groups[]" class="w-full text-xs rounded border-slate-300 py-1.5 px-2 focus:ring-emerald-500 focus:border-emerald-500">
+                    <option value="">Semua Kelompok</option>
+                    @foreach($all_planning_groups ?? [] as $pg)
+                        <option value="{{ $pg }}" {{ in_array($pg, $filters['planning_groups'] ?? [], true) ? 'selected' : '' }}>{{ $pg }}</option>
+                    @endforeach
+                </select>
+            </div>
+
             {{-- Search Input --}}
-            <div class="sm:col-span-3">
+            <div class="sm:col-span-2">
                 <label class="block text-[10px] font-bold text-slate-500 uppercase mb-0.5">Cari (Kode / Item / Customer)</label>
                 <div class="relative">
                     <input type="text" name="search" value="{{ $filters['search'] }}" placeholder="Ketik kode produksi / item..."
@@ -330,6 +505,13 @@
         <div class="bg-white rounded-lg border border-slate-200 shadow-xs overflow-hidden">
             <div class="table-scroll-container overflow-auto">
                 <table id="fittingProdStatusTable" class="w-full border-collapse text-slate-800 text-left">
+                    <colgroup>
+                        <col><col><col><col><col>
+                        <col><col>
+                        <col><col><col><col><col><col><col><col><col><col>
+                        <col><col><col>
+                        <col class="no-print">
+                    </colgroup>
                     <thead>
                         {{-- TIER 1 HEADER --}}
                         <tr class="text-white">
@@ -525,7 +707,7 @@
 </div>
 
 {{-- 4. SLIDE-OVER DRAWER FOR PFKTR DETAIL DRILL-DOWN --}}
-<div id="planDetailDrawer" class="fixed inset-0 z-50 overflow-hidden hidden" aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
+<div id="planDetailDrawer" class="fixed inset-0 z-50 overflow-hidden hidden no-print" aria-labelledby="slide-over-title" role="dialog" aria-modal="true">
     <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity" onclick="closePlanDrawer()"></div>
 
     <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
@@ -584,58 +766,6 @@
             </div>
         </div>
     </div>
-</div>
-
-{{-- 5. PRINT / PDF LAYOUT --}}
-<div class="production-status-print p-4">
-    <div style="border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px;">
-        <h2 style="font-size: 14px; font-weight: 900; margin: 0; text-transform: uppercase;">PT. PERONI KARYA UTAMA — STATUS PRODUKSI FITTING</h2>
-        <p style="font-size: 9px; color: #64748b; margin: 2px 0 0 0;">Laporan Posisi Fisik PFKTR, WIP Departemen & Rekap Defect per Kode Produksi</p>
-        <p style="font-size: 8px; color: #334155; margin-top: 4px;">
-            Dicetak: <strong>{{ now()->format('d/m/Y H:i:s') }}</strong> | Status: <strong>{{ strtoupper($filters['tab']) }}</strong> | Line: <strong>{{ $filters['line'] ? $lines[$filters['line']] : 'Semua Line' }}</strong>
-        </p>
-    </div>
-
-    <table class="ps-table">
-        <thead>
-            <tr>
-                <th>No</th>
-                <th>Kode</th>
-                <th>Customer</th>
-                <th>Item / Part</th>
-                <th>Target</th>
-                <th>Kitir</th>
-                <th>Netto WIP/R</th>
-                <th>Kimia WIP/R</th>
-                <th>Marking WIP/R</th>
-                <th>CNC WIP/R</th>
-                <th>QC WIP/R</th>
-                <th>Gudang</th>
-                <th>Sisa</th>
-                <th>Status</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach($rows as $pIdx => $pr)
-                <tr>
-                    <td>{{ $pIdx + 1 }}</td>
-                    <td style="font-weight: bold; text-align: left;">{{ $pr['code'] }}</td>
-                    <td style="text-align: left;">{{ $pr['customer'] }}</td>
-                    <td style="text-align: left;">{{ $pr['item_name'] }}</td>
-                    <td>{{ number_format($pr['po_target']) }}</td>
-                    <td>{{ number_format($pr['kitir_transfer']) }}</td>
-                    <td>{{ $pr['wip_netto'] }} / {{ $pr['r_netto'] }}</td>
-                    <td>{{ $pr['wip_kimia'] }} / {{ $pr['r_kimia'] }}</td>
-                    <td>{{ $pr['wip_marking'] }} / {{ $pr['r_marking'] }}</td>
-                    <td>{{ $pr['wip_cnc'] }} / {{ $pr['r_cnc'] }}</td>
-                    <td>{{ $pr['wip_qc'] }} / {{ $pr['r_qc'] }}</td>
-                    <td style="font-weight: bold;">{{ number_format($pr['gd']) }}</td>
-                    <td>{{ number_format($pr['remaining_po']) }}</td>
-                    <td>{{ $pr['status'] }}</td>
-                </tr>
-            @endforeach
-        </tbody>
-    </table>
 </div>
 
 <script>

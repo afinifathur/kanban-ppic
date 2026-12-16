@@ -66,6 +66,7 @@ class FittingProductionStatusService
         $line = FittingItem::normalizeLineNumber($filters['line'] ?? null);
         $search = trim((string) ($filters['search'] ?? ''));
         $customer = trim((string) ($filters['customer'] ?? ''));
+        $planningGroups = $this->parseFilterArray($filters['planning_groups'] ?? $filters['planning_group'] ?? $filters['plan_titles'] ?? $filters['plan_title'] ?? $filters['title'] ?? null);
         $dateBasis = strtolower(trim((string) ($filters['date_basis'] ?? 'transfer')));
         if (! in_array($dateBasis, ['transfer', 'spk'], true)) {
             $dateBasis = 'transfer';
@@ -80,11 +81,26 @@ class FittingProductionStatusService
         $page = max(1, (int) ($filters['page'] ?? 1));
 
         // 1. Build base query for ProductionPlans associated with Fitting
-        $planQuery = ProductionPlan::query()
+        $baseFittingPlanQuery = ProductionPlan::query()
             ->where(function (Builder $q) {
                 $q->whereHas('fittingItems', fn ($iq) => $iq->where('status', FittingItem::STATUS_ACTIVE))
                     ->orWhereHas('fittingItemAllocations.fittingItem', fn ($iq) => $iq->where('status', FittingItem::STATUS_ACTIVE));
             });
+
+        $allPlanningGroups = (clone $baseFittingPlanQuery)
+            ->whereNotNull('title')
+            ->where('title', '!=', '')
+            ->distinct()
+            ->pluck('title')
+            ->merge($planningGroups)
+            ->map(fn ($v) => trim((string) $v))
+            ->filter(fn ($v) => $v !== '' && $v !== '__EMPTY__')
+            ->unique()
+            ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->toArray();
+
+        $planQuery = clone $baseFittingPlanQuery;
 
         // Line filter (ProductionPlan line or Item/Allocation line)
         if ($line !== null) {
@@ -109,6 +125,25 @@ class FittingProductionStatusService
         // Customer filter
         if ($customer !== '') {
             $planQuery->where('customer', $customer);
+        }
+
+        // Planning group filter (source: production_plans.title from /plan)
+        if (! empty($planningGroups)) {
+            $hasEmpty = in_array('__EMPTY__', $planningGroups, true);
+            $nonEmpty = array_values(array_filter($planningGroups, fn (string $v) => $v !== '__EMPTY__'));
+            if ($hasEmpty && ! empty($nonEmpty)) {
+                $planQuery->where(function (Builder $q) use ($nonEmpty) {
+                    $q->whereIn('title', $nonEmpty)
+                        ->orWhereNull('title')
+                        ->orWhere('title', '');
+                });
+            } elseif ($hasEmpty) {
+                $planQuery->where(function (Builder $q) {
+                    $q->whereNull('title')->orWhere('title', '');
+                });
+            } elseif (! empty($nonEmpty)) {
+                $planQuery->whereIn('title', $nonEmpty);
+            }
         }
 
         // Date filter: selects SPKs active in that date range, then full history of the SPK is calculated
@@ -162,7 +197,9 @@ class FittingProductionStatusService
         $completedRows = $sortedRows->where('status', 'COMPLETED')->values();
 
         // 3. Query Non-SPK PFKTRs (isolated from SPK aggregation)
-        $nonSpkItems = $this->getNonSpkItems($line, $search, $customer, $dateFrom, $dateTo);
+        $nonSpkItems = (! empty($planningGroups) && ! in_array('__EMPTY__', $planningGroups, true))
+            ? collect()
+            : $this->getNonSpkItems($line, $search, $customer, $dateFrom, $dateTo);
 
         $tabCounts = [
             'active' => $activeRows->count(),
@@ -209,11 +246,13 @@ class FittingProductionStatusService
             'summary' => $summary,
             'tab_counts' => $tabCounts,
             'non_spk_rows' => $nonSpkItems,
+            'all_planning_groups' => $allPlanningGroups,
             'filters' => [
                 'tab' => $tab,
                 'line' => $line,
                 'search' => $search,
                 'customer' => $customer,
+                'planning_groups' => $planningGroups,
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
                 'date_basis' => $dateBasis,
@@ -945,5 +984,26 @@ class FittingProductionStatusService
                 default => strtolower((string) ($row['code'] ?? '')),
             };
         }, SORT_REGULAR, $descending)->values();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function parseFilterArray(mixed $value): array
+    {
+        if (is_array($value)) {
+            $items = $value;
+        } elseif (is_string($value) && trim($value) !== '') {
+            $items = explode(',', $value);
+        } else {
+            return [];
+        }
+
+        return collect($items)
+            ->map(fn ($v) => trim((string) $v))
+            ->filter(fn ($v) => $v !== '')
+            ->unique()
+            ->values()
+            ->toArray();
     }
 }

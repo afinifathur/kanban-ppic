@@ -138,7 +138,8 @@
             display: none !important;
         }
 
-        body > main {
+        body > main,
+        body > main > div {
             display: block !important;
             width: 100% !important;
             max-width: none !important;
@@ -187,19 +188,28 @@
         #scProdStatusTable {
             width: 100% !important;
             border-collapse: collapse !important;
-            font-size: 7.5px !important;
+            font-size: 8px !important;
             table-layout: fixed !important;
             font-family: Arial, Helvetica, sans-serif !important;
             white-space: normal !important;
         }
+        #scProdStatusTable .filter-dropdown-trigger {
+            display: none !important;
+        }
         #scProdStatusTable th, #scProdStatusTable td {
             border: 0.5px solid #64748b !important;
-            padding: 2px 1.5px !important;
+            padding: 2.5px 2px !important;
             text-align: center !important;
             vertical-align: middle !important;
-            line-height: 1.15 !important;
-            font-size: 7.5px !important;
+            line-height: 1.2 !important;
+            font-size: 8px !important;
             min-width: 0 !important;
+            max-width: none !important;
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            word-wrap: break-word !important;
+            overflow-wrap: break-word !important;
         }
         #scProdStatusTable th {
             background: #0f172a !important;
@@ -213,25 +223,62 @@
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
         }
-        #scProdStatusTable th:nth-child(1), #scProdStatusTable td:nth-child(1) { width: 7mm !important; }
-        #scProdStatusTable th:nth-child(2), #scProdStatusTable td:nth-child(2) { width: 18mm !important; text-align: left !important; }
-        #scProdStatusTable th:nth-child(3), #scProdStatusTable td:nth-child(3) { width: 58mm !important; text-align: left !important; }
-        #scProdStatusTable th:nth-child(4), #scProdStatusTable td:nth-child(4) { width: 24mm !important; text-align: left !important; }
-        #scProdStatusTable th:nth-child(5), #scProdStatusTable td:nth-child(5) { width: 11mm !important; text-align: right !important; }
-        #scProdStatusTable th:nth-child(6), #scProdStatusTable td:nth-child(6) { width: 11mm !important; text-align: right !important; }
-        #scProdStatusTable th:nth-child(7), #scProdStatusTable td:nth-child(7) { width: 9mm !important; }
-        #scProdStatusTable th:nth-child(8), #scProdStatusTable td:nth-child(8),
-        #scProdStatusTable th:nth-child(10), #scProdStatusTable td:nth-child(10),
-        #scProdStatusTable th:nth-child(12), #scProdStatusTable td:nth-child(12),
-        #scProdStatusTable th:nth-child(14), #scProdStatusTable td:nth-child(14),
-        #scProdStatusTable th:nth-child(16), #scProdStatusTable td:nth-child(16) { width: 10mm !important; text-align: right !important; }
-        #scProdStatusTable th:nth-child(9), #scProdStatusTable td:nth-child(9),
-        #scProdStatusTable th:nth-child(11), #scProdStatusTable td:nth-child(11),
-        #scProdStatusTable th:nth-child(13), #scProdStatusTable td:nth-child(13),
-        #scProdStatusTable th:nth-child(15), #scProdStatusTable td:nth-child(15),
-        #scProdStatusTable th:nth-child(17), #scProdStatusTable td:nth-child(17) { width: 6mm !important; text-align: right !important; }
-        #scProdStatusTable th:nth-child(18), #scProdStatusTable td:nth-child(18) { width: 12mm !important; text-align: right !important; }
-        #scProdStatusTable th:nth-child(19), #scProdStatusTable td:nth-child(19) { width: 16mm !important; }
+        /* Column widths via <colgroup> for A4 Landscape (100% of printable width) */
+        #scProdStatusTable col:nth-child(1) { width: 2.5% !important; }
+        #scProdStatusTable col:nth-child(2) { width: 7.5% !important; }
+        #scProdStatusTable col:nth-child(3) { width: 20.5% !important; }
+        #scProdStatusTable col:nth-child(4) { width: 9.0% !important; }
+        #scProdStatusTable col:nth-child(5) { width: 4.5% !important; }
+        #scProdStatusTable col:nth-child(6) { width: 4.5% !important; }
+        #scProdStatusTable col:nth-child(7) { width: 4.5% !important; }
+        #scProdStatusTable col:nth-child(8),
+        #scProdStatusTable col:nth-child(10),
+        #scProdStatusTable col:nth-child(12),
+        #scProdStatusTable col:nth-child(14),
+        #scProdStatusTable col:nth-child(16) { width: 4.2% !important; }
+        #scProdStatusTable col:nth-child(9),
+        #scProdStatusTable col:nth-child(11),
+        #scProdStatusTable col:nth-child(13),
+        #scProdStatusTable col:nth-child(15),
+        #scProdStatusTable col:nth-child(17) { width: 2.8% !important; }
+        #scProdStatusTable col:nth-child(18) { width: 4.5% !important; }
+        #scProdStatusTable col:nth-child(19) { width: 7.5% !important; }
+
+        /* Alignments scoped strictly to Tier 2 header and body cells (never Tier 1 colspan headers) */
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(2),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(3),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(4),
+        #scProdStatusTable tbody td:nth-child(2),
+        #scProdStatusTable tbody td:nth-child(3),
+        #scProdStatusTable tbody td:nth-child(4) { text-align: left !important; }
+
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(5),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(6),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(8),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(9),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(10),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(11),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(12),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(13),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(14),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(15),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(16),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(17),
+        #scProdStatusTable thead tr:nth-child(2) th:nth-child(18),
+        #scProdStatusTable tbody td:nth-child(5),
+        #scProdStatusTable tbody td:nth-child(6),
+        #scProdStatusTable tbody td:nth-child(8),
+        #scProdStatusTable tbody td:nth-child(9),
+        #scProdStatusTable tbody td:nth-child(10),
+        #scProdStatusTable tbody td:nth-child(11),
+        #scProdStatusTable tbody td:nth-child(12),
+        #scProdStatusTable tbody td:nth-child(13),
+        #scProdStatusTable tbody td:nth-child(14),
+        #scProdStatusTable tbody td:nth-child(15),
+        #scProdStatusTable tbody td:nth-child(16),
+        #scProdStatusTable tbody td:nth-child(17),
+        #scProdStatusTable tbody td:nth-child(18) { text-align: right !important; }
+
         #scProdStatusTable .prod-name-cell {
             min-width: 0 !important;
             max-width: none !important;
@@ -461,6 +508,12 @@
     <div class="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div class="table-scroll-container overflow-y-auto overflow-x-auto" style="max-height: calc(100vh - 230px); min-height: 400px;">
             <table class="w-full text-[10px] whitespace-nowrap border-collapse" id="scProdStatusTable">
+                <colgroup>
+                    <col><col><col><col><col><col>
+                    <col>
+                    <col><col><col><col><col><col><col><col><col><col><col>
+                    <col>
+                </colgroup>
                 <!-- Grouped Header Tier 1 -->
                 <thead>
                     <tr class="bg-slate-900 text-slate-300 text-[8.5px] font-black uppercase tracking-wider">

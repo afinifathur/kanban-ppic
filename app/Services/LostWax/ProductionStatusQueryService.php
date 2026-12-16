@@ -37,11 +37,12 @@ class ProductionStatusQueryService
         array $codes = [],
         array $customers = [],
         array $po_numbers = [],
-        array $aisis = []
+        array $aisis = [],
+        array $planning_groups = []
     ): array {
         $rows = array_merge(
-            $this->queryLegacyWorkOrderRows($search, $codes, $customers, $po_numbers, $aisis),
-            $this->queryProductionPlanRows($search, $codes, $customers, $po_numbers, $aisis)
+            $this->queryLegacyWorkOrderRows($search, $codes, $customers, $po_numbers, $aisis, $planning_groups),
+            $this->queryProductionPlanRows($search, $codes, $customers, $po_numbers, $aisis, $planning_groups)
         );
 
         if ($filter === 'active') {
@@ -72,9 +73,10 @@ class ProductionStatusQueryService
         int $page = 1,
         ?string $path = null,
         array $queryParams = [],
-        bool $includeOptions = false
+        bool $includeOptions = false,
+        array $planning_groups = []
     ): array {
-        $allRows = $this->getAggregatedRows($search, 'all', $codes, $customers, $po_numbers, $aisis);
+        $allRows = $this->getAggregatedRows($search, 'all', $codes, $customers, $po_numbers, $aisis, $planning_groups);
 
         $activeCount = 0;
         $completedCount = 0;
@@ -164,9 +166,11 @@ class ProductionStatusQueryService
         array $customers = [],
         array $po_numbers = [],
         array $aisis = [],
-        int $limit = 100
+        int $limit = 100,
+        array $planning_groups = []
     ): array {
         $fieldMap = [
+            'planning_groups' => ['key' => 'planning_group', 'selected' => $planning_groups],
             'codes' => ['key' => 'code', 'selected' => $codes],
             'customers' => ['key' => 'customer', 'selected' => $customers],
             'po_numbers' => ['key' => 'po_number', 'selected' => $po_numbers],
@@ -177,7 +181,7 @@ class ProductionStatusQueryService
             return [];
         }
 
-        $rows = $this->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis);
+        $rows = $this->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis, $planning_groups);
         $key = $fieldMap[$type]['key'];
         $selected = $fieldMap[$type]['selected'];
 
@@ -213,8 +217,12 @@ class ProductionStatusQueryService
         array $codes,
         array $customers,
         array $po_numbers,
-        array $aisis
+        array $aisis,
+        array $planning_groups = []
     ): array {
+        if (! empty($planning_groups) && ! in_array('__EMPTY__', $planning_groups, true)) {
+            return [];
+        }
         $woPlansSub = DB::table('lost_wax_work_order_plans')
             ->groupBy('work_order_id')
             ->selectRaw('work_order_id, SUM(planned_quantity) as planned_quantity');
@@ -361,6 +369,7 @@ class ProductionStatusQueryService
             $rows[] = [
                 'source_type' => 'legacy_work_order',
                 'source_id' => (int) $wo->id,
+                'planning_group' => null,
                 'code' => $wo->et_code,
                 'production_plan' => '-',
                 'customer' => $wo->customer_name ?? '-',
@@ -428,7 +437,8 @@ class ProductionStatusQueryService
         array $codes,
         array $customers,
         array $po_numbers,
-        array $aisis
+        array $aisis,
+        array $planning_groups = []
     ): array {
         $lineAgg = DB::table('lost_wax_print_order_lines as pol')
             ->join('lost_wax_print_orders as po', 'po.id', '=', 'pol.lost_wax_print_order_id')
@@ -447,6 +457,7 @@ class ProductionStatusQueryService
             ->joinSub($lineAgg, 'la', fn ($join) => $join->on('la.production_plan_id', '=', 'pp.id'))
             ->select([
                 'pp.id',
+                'pp.title',
                 'pp.code',
                 'pp.customer',
                 'pp.po_number',
@@ -490,6 +501,23 @@ class ProductionStatusQueryService
         }
         if (! empty($aisis)) {
             $planBase->whereIn('pp.aisi', $aisis);
+        }
+        if (! empty($planning_groups)) {
+            $hasEmpty = in_array('__EMPTY__', $planning_groups, true);
+            $nonEmpty = array_values(array_filter($planning_groups, fn (string $v) => $v !== '__EMPTY__'));
+            if ($hasEmpty && ! empty($nonEmpty)) {
+                $planBase->where(function ($q) use ($nonEmpty) {
+                    $q->whereIn('pp.title', $nonEmpty)
+                        ->orWhereNull('pp.title')
+                        ->orWhere('pp.title', '');
+                });
+            } elseif ($hasEmpty) {
+                $planBase->where(function ($q) {
+                    $q->whereNull('pp.title')->orWhere('pp.title', '');
+                });
+            } elseif (! empty($nonEmpty)) {
+                $planBase->whereIn('pp.title', $nonEmpty);
+            }
         }
 
         $user = auth()->user();
@@ -624,6 +652,7 @@ class ProductionStatusQueryService
             $rows[] = [
                 'source_type' => 'print_order_line',
                 'source_id' => $plan->first_line_id ? (int) $plan->first_line_id : null,
+                'planning_group' => $plan->title,
                 'code' => $plan->code,
                 'production_plan' => $plan->code,
                 'customer' => $plan->customer ?? '-',

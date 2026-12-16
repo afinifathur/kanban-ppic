@@ -353,9 +353,10 @@
                     <div>Status Filter: <strong>{{ strtoupper($filter) }}</strong> ({{ count($rows) }} Items)</div>
                 </div>
             </div>
-            @if($search || !empty($codes) || !empty($customers) || !empty($po_numbers) || !empty($aisis))
+            @if($search || !empty($planning_groups) || !empty($codes) || !empty($customers) || !empty($po_numbers) || !empty($aisis))
                 <div class="meta">
                     @if($search) Search: <strong>"{{ $search }}"</strong> &nbsp;|&nbsp; @endif
+                    @if(!empty($planning_groups)) Kelompok: <strong>{{ implode(', ', $planning_groups) }}</strong> &nbsp;|&nbsp; @endif
                     @if(!empty($codes)) Kode Produksi: <strong>{{ implode(', ', $codes) }}</strong> &nbsp;|&nbsp; @endif
                     @if(!empty($customers)) Customer: <strong>{{ implode(', ', $customers) }}</strong> &nbsp;|&nbsp; @endif
                     @if(!empty($po_numbers)) PO: <strong>{{ implode(', ', $po_numbers) }}</strong> &nbsp;|&nbsp; @endif
@@ -387,6 +388,7 @@
                 <div class="flex flex-wrap items-center gap-3 flex-1">
                     <form method="GET" action="{{ route('lost-wax.production-status') }}" id="searchForm" class="w-full sm:w-auto sm:min-w-[280px] relative">
                         <input type="hidden" name="filter" value="{{ $filter }}">
+                        @foreach($planning_groups as $pg)<input type="hidden" name="planning_groups[]" value="{{ $pg }}">@endforeach
                         @foreach($codes as $c)<input type="hidden" name="codes[]" value="{{ $c }}">@endforeach
                         @foreach($customers as $cust)<input type="hidden" name="customers[]" value="{{ $cust }}">@endforeach
                         @foreach($po_numbers as $po)<input type="hidden" name="po_numbers[]" value="{{ $po }}">@endforeach
@@ -397,6 +399,13 @@
                             placeholder="Search Kode / Product / PO..."
                             class="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs focus:border-amber-500 focus:ring-amber-500 bg-white">
                     </form>
+
+                    {{-- Kelompok Perencanaan Filter Trigger --}}
+                    <button type="button" class="filter-dropdown-trigger text-xs bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold py-1.5 px-3 rounded-lg flex items-center gap-1.5 {{ !empty($planning_groups) ? 'border-amber-500 text-amber-700 bg-amber-50/20' : '' }}" data-filter-type="planning_groups">
+                        <i class="fas fa-clipboard-list"></i> Kelompok
+                        @if(!empty($planning_groups)) <span class="bg-amber-100 text-amber-800 text-[9px] px-1 rounded-full">{{ count($planning_groups) }}</span> @endif
+                        <i class="fas fa-chevron-down text-[9px]"></i>
+                    </button>
 
                     {{-- Kode Produksi Filter Trigger --}}
                     <button type="button" class="filter-dropdown-trigger text-xs bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold py-1.5 px-3 rounded-lg flex items-center gap-1.5 {{ !empty($codes) ? 'border-amber-500 text-amber-700 bg-amber-50/20' : '' }}" data-filter-type="codes">
@@ -449,7 +458,7 @@
         </div>
 
         {{-- Active Filters Indicators --}}
-        @if(!empty($codes) || !empty($customers) || !empty($po_numbers) || !empty($aisis) || $search !== '')
+        @if(!empty($planning_groups) || !empty($codes) || !empty($customers) || !empty($po_numbers) || !empty($aisis) || $search !== '')
             <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 p-2 rounded-lg no-print">
                 <span class="font-semibold mr-1">Active Filters:</span>
                 
@@ -459,6 +468,13 @@
                         <button type="button" class="hover:text-red-500 font-bold ml-1 text-slate-500" onclick="clearGlobalSearch()">&times;</button>
                     </span>
                 @endif
+
+                @foreach($planning_groups as $pg)
+                    <span class="inline-flex items-center gap-1 bg-indigo-100 text-indigo-800 px-2.5 py-0.5 rounded-full font-medium">
+                        Kelompok: {{ $pg }}
+                        <button type="button" class="hover:text-red-500 font-bold ml-1 text-indigo-700" onclick="removeFilterValue('planning_groups', '{{ $pg }}')">&times;</button>
+                    </span>
+                @endforeach
 
                 @foreach($codes as $c)
                     <span class="inline-flex items-center gap-1 bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-mono font-medium">
@@ -663,6 +679,7 @@
                     {{ count($rows) }} Kode Produksi ditampilkan.
                 @endif
                 @if($search) &middot; Filter: <strong>"{{ $search }}"</strong> @endif
+                @if(!empty($planning_groups)) &middot; Kelompok: <strong>{{ implode(', ', $planning_groups) }}</strong> @endif
                 @if(!empty($codes)) &middot; Kode Produksi: <strong>{{ implode(', ', $codes) }}</strong> @endif
                 @if(!empty($customers)) &middot; Customer: <strong>{{ implode(', ', $customers) }}</strong> @endif
                 @if(!empty($po_numbers)) &middot; PO: <strong>{{ implode(', ', $po_numbers) }}</strong> @endif
@@ -678,7 +695,8 @@
     </div>
 
     {{-- Dynamic Excel Dropdowns --}}
-    @foreach(['codes' => ['title' => 'Filter Kode Produksi', 'active' => $codes], 
+    @foreach(['planning_groups' => ['title' => 'Filter Kelompok Perencanaan', 'active' => $planning_groups],
+              'codes' => ['title' => 'Filter Kode Produksi', 'active' => $codes], 
               'customers' => ['title' => 'Filter Customer', 'active' => $customers],
               'po_numbers' => ['title' => 'Filter PO Number', 'active' => $po_numbers],
               'aisis' => ['title' => 'Filter AISI', 'active' => $aisis]] as $type => $conf)
@@ -761,6 +779,7 @@
         const filterOptionsEndpoint = @json(route('lost-wax.production-status.filter-options'));
         const filterOptionsCache = {};
         const filterSelectedState = {
+            planning_groups: new Set(@json($planning_groups)),
             codes: new Set(@json($codes)),
             customers: new Set(@json($customers)),
             po_numbers: new Set(@json($po_numbers)),
@@ -923,6 +942,7 @@
             const urlParams = new URLSearchParams(window.location.search);
             urlParams.delete(type + '[]');
             urlParams.delete(type);
+            if (type === 'planning_groups') { urlParams.delete('planning_group'); urlParams.delete('plan_titles'); urlParams.delete('plan_title'); urlParams.delete('title'); }
             urlParams.delete('page');
 
             checkedValues.forEach(function(val){
@@ -937,6 +957,8 @@
             const values = urlParams.getAll(type + '[]');
             urlParams.delete(type + '[]');
             urlParams.delete(type); // fallback check
+            if (type === 'planning_groups') { urlParams.delete('planning_group'); urlParams.delete('plan_titles'); urlParams.delete('plan_title'); urlParams.delete('title'); }
+            urlParams.delete('page');
 
             values.forEach(function(val){
                 if (val !== value) {

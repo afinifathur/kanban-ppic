@@ -38,6 +38,7 @@ class ProductionStatusController extends Controller
         $customers = $this->parseFilterInput($request->input('customers') ?? $request->input('customer'));
         $po_numbers = $this->parseFilterInput($request->input('po_numbers') ?? $request->input('po_number'));
         $aisis = $this->parseFilterInput($request->input('aisis') ?? $request->input('aisi'));
+        $planning_groups = $this->parseFilterInput($request->input('planning_groups') ?? $request->input('planning_group') ?? $request->input('plan_titles') ?? $request->input('plan_title') ?? $request->input('title'));
 
         $printAll = $request->boolean('print_all');
         $perPage = $printAll
@@ -56,12 +57,13 @@ class ProductionStatusController extends Controller
             $page,
             $request->url(),
             $request->except('page'),
-            false
+            false,
+            $planning_groups
         );
 
         return view('lost-wax.production-status.index', array_merge(
             $pageData,
-            compact('search', 'filter', 'codes', 'customers', 'po_numbers', 'aisis', 'printAll', 'perPage')
+            compact('search', 'filter', 'codes', 'customers', 'po_numbers', 'aisis', 'planning_groups', 'printAll', 'perPage')
         ));
     }
 
@@ -70,7 +72,7 @@ class ProductionStatusController extends Controller
         $this->authorizeAccess($request);
 
         $type = (string) $request->input('type', '');
-        if (! in_array($type, ['codes', 'customers', 'po_numbers', 'aisis'], true)) {
+        if (! in_array($type, ['planning_groups', 'codes', 'customers', 'po_numbers', 'aisis'], true)) {
             return response()->json(['message' => 'Tipe filter tidak valid.'], 422);
         }
 
@@ -81,6 +83,7 @@ class ProductionStatusController extends Controller
         $customers = $this->parseFilterInput($request->input('customers') ?? $request->input('customer'));
         $po_numbers = $this->parseFilterInput($request->input('po_numbers') ?? $request->input('po_number'));
         $aisis = $this->parseFilterInput($request->input('aisis') ?? $request->input('aisi'));
+        $planning_groups = $this->parseFilterInput($request->input('planning_groups') ?? $request->input('planning_group') ?? $request->input('plan_titles') ?? $request->input('plan_title') ?? $request->input('title'));
         $limit = min(100, max(10, $request->integer('limit', 100)));
 
         $options = app(ProductionStatusQueryService::class)->getFilterOptions(
@@ -92,7 +95,8 @@ class ProductionStatusController extends Controller
             $customers,
             $po_numbers,
             $aisis,
-            $limit
+            $limit,
+            $planning_groups
         );
 
         return response()->json(['options' => $options]);
@@ -261,8 +265,9 @@ class ProductionStatusController extends Controller
         $customers = $this->parseFilterInput($request->input('customers') ?? $request->input('customer'));
         $po_numbers = $this->parseFilterInput($request->input('po_numbers') ?? $request->input('po_number'));
         $aisis = $this->parseFilterInput($request->input('aisis') ?? $request->input('aisi'));
+        $planning_groups = $this->parseFilterInput($request->input('planning_groups') ?? $request->input('planning_group') ?? $request->input('plan_titles') ?? $request->input('plan_title') ?? $request->input('title'));
 
-        $rows = app(ProductionStatusQueryService::class)->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis);
+        $rows = app(ProductionStatusQueryService::class)->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis, $planning_groups);
 
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
@@ -428,9 +433,9 @@ class ProductionStatusController extends Controller
         }, $filename, $headers);
     }
 
-    private function getAggregatedRows(string $search = '', string $filter = 'all', array $codes = [], array $customers = [], array $po_numbers = [], array $aisis = []): array
+    private function getAggregatedRows(string $search = '', string $filter = 'all', array $codes = [], array $customers = [], array $po_numbers = [], array $aisis = [], array $planning_groups = []): array
     {
-        return app(ProductionStatusQueryService::class)->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis);
+        return app(ProductionStatusQueryService::class)->getAggregatedRows($search, $filter, $codes, $customers, $po_numbers, $aisis, $planning_groups);
     }
 
     private function getDistinctFieldValues(string $field): array
