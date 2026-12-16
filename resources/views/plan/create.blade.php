@@ -5,25 +5,43 @@
         <!-- Top Bar / Header -->
         <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-4">
             <div>
-                <h1 class="text-xl font-bold text-gray-800">Rencana Produksi</h1>
-                <p class="text-sm text-gray-500">Masukkan data P.O. dari Customer untuk perencanaan produksi.</p>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-xl font-bold text-gray-800">
+                        {{ isset($targetGroup) && $targetGroup ? 'Tambah Item ke Rencana Produksi' : 'Rencana Produksi' }}
+                    </h1>
+                    @if(isset($targetGroup) && $targetGroup)
+                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                            <i class="fas fa-lock text-[10px] mr-1"></i> Kelompok Terkunci
+                        </span>
+                    @endif
+                </div>
+                <p class="text-sm text-gray-500">
+                    {{ isset($targetGroup) && $targetGroup
+                        ? 'Tambahkan Production Code baru ke kelompok rencana yang sudah ada.'
+                        : 'Masukkan data P.O. dari Customer untuk perencanaan produksi.' }}
+                </p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-4">
+            <div class="flex flex-wrap items-center gap-3">
                 <!-- Planning Info Inputs -->
                 <div class="bg-slate-50 p-2.5 rounded-lg flex flex-wrap items-center gap-3 border border-slate-200">
                     <div class="flex items-center gap-2">
                         <label class="text-xs font-bold text-slate-600 uppercase">Judul Rencana <span class="text-red-500">*</span>:</label>
-                        <input type="text" id="planTitle" placeholder="Misal: Rencana A06" required
-                            class="text-sm border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500 w-48 px-2.5 py-1.5 bg-white">
+                        <input type="text" id="planTitle"
+                            value="{{ isset($targetGroup) && $targetGroup ? $targetGroup->title : '' }}"
+                            {{ isset($targetGroup) && $targetGroup ? 'readonly' : 'required' }}
+                            placeholder="Misal: Rencana A06"
+                            class="text-sm border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500 w-48 px-2.5 py-1.5 {{ isset($targetGroup) && $targetGroup ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : 'bg-white' }}">
                     </div>
 
                     <div class="hidden sm:block h-6 w-px bg-slate-300"></div>
 
                     <div class="flex items-center gap-2">
                         <label class="text-xs font-bold text-slate-600 uppercase">Tanggal <span class="text-red-500">*</span>:</label>
-                        <input type="date" id="planDate" value="{{ date('Y-m-d') }}" required
-                            class="text-sm border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500 w-36 px-2 py-1.5 bg-white">
+                        <input type="date" id="planDate"
+                            value="{{ isset($targetGroup) && $targetGroup ? $targetGroup->plan_date->format('Y-m-d') : date('Y-m-d') }}"
+                            {{ isset($targetGroup) && $targetGroup ? 'readonly' : 'required' }}
+                            class="text-sm border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500 w-36 px-2 py-1.5 {{ isset($targetGroup) && $targetGroup ? 'bg-slate-100 text-slate-700 cursor-not-allowed' : 'bg-white' }}">
                     </div>
 
                     <div class="hidden sm:block h-6 w-px bg-slate-300"></div>
@@ -31,18 +49,32 @@
                     <!-- Production Domain Selection -->
                     <div class="flex items-center gap-2">
                         <label class="text-xs font-bold text-slate-600 uppercase">Proses Produksi <span class="text-red-500">*</span>:</label>
-                        <select id="productionDomain" required
-                            class="text-sm border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500 px-3 py-1.5 bg-white font-medium text-slate-700">
-                            <option value="" disabled selected>-- Pilih Proses Produksi --</option>
-                            <option value="LOST_WAX">Lost Wax</option>
-                            <option value="SAND_CASTING">Sand Casting</option>
+                        <select id="productionDomain" {{ isset($targetGroup) && $targetGroup ? 'disabled' : 'required' }}
+                            class="text-sm border-gray-300 rounded focus:ring-blue-500 focus:border-blue-500 px-3 py-1.5 font-medium text-slate-700 {{ isset($targetGroup) && $targetGroup ? 'bg-slate-100 cursor-not-allowed' : 'bg-white' }}">
+                            <option value="" disabled {{ !(isset($targetGroup) && $targetGroup) ? 'selected' : '' }}>-- Pilih Proses Produksi --</option>
+                            <option value="LOST_WAX" {{ (isset($targetGroup) && $targetGroup && $targetGroup->production_domain === 'LOST_WAX') ? 'selected' : '' }}>Lost Wax</option>
+                            <option value="SAND_CASTING" {{ (isset($targetGroup) && $targetGroup && $targetGroup->production_domain === 'SAND_CASTING') ? 'selected' : '' }}>Sand Casting</option>
                         </select>
                     </div>
+
+                    @if(isset($targetGroup) && $targetGroup)
+                        <div class="hidden sm:block h-6 w-px bg-slate-300"></div>
+                        <div class="text-xs font-bold text-slate-600">
+                            SCOPE: <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-800">{{ $targetGroup->product_scope ?? 'LEGACY' }}</span>
+                        </div>
+                    @endif
                 </div>
+
+                @if(isset($targetGroup) && $targetGroup)
+                    <a href="{{ route('plan.index', ['plan_group_id' => $targetGroup->id]) }}"
+                        class="border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold py-2.5 px-4 rounded-lg text-sm">
+                        Batal
+                    </a>
+                @endif
 
                 <button onclick="savePlans()" id="saveBtn"
                     class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-lg shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm flex items-center gap-2">
-                    <i class="fas fa-save"></i> Simpan Rencana
+                    <i class="fas fa-save"></i> {{ isset($targetGroup) && $targetGroup ? 'Tambah ke Rencana' : 'Simpan Rencana' }}
                 </button>
             </div>
         </div>
@@ -212,12 +244,17 @@
             saveBtn.disabled = true;
             saveBtn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Memproses...';
 
-            axios.post('{{ route('plan.store') }}', {
+            const payload = {
                 plans: plans,
                 date: planDate,
                 title: planTitle,
                 production_domain: productionDomain
-            })
+            };
+            @if(isset($targetGroup) && $targetGroup)
+                payload.plan_group_id = {{ $targetGroup->id }};
+            @endif
+
+            axios.post('{{ route('plan.store') }}', payload)
                 .then(res => {
                     if (typeof Swal !== 'undefined') {
                         Swal.fire({

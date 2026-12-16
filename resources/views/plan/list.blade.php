@@ -53,14 +53,55 @@
         </div>
         @endif
 
-        <a href="{{ route('plan.index', array_filter(['production_domain' => $selectedDomain !== 'ALL' ? $selectedDomain : null])) }}" class="text-blue-600 hover:underline text-xs flex items-center gap-1">
-            <i class="fas fa-arrow-left"></i> Kembali ke Index
-        </a>
+        @php
+            $canMutateGroup = !empty($resolvedGroupId) && auth()->user()->hasRole('ppic') && auth()->user()->product_scope && auth()->user()->product_scope === ($headerScope ?? null);
+        @endphp
+        <div class="flex flex-wrap items-center gap-2">
+            @if($canMutateGroup)
+                <button type="button" id="btnOpenTransferModal" disabled onclick="openTransferModal()"
+                    class="bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold py-1.5 px-3 rounded shadow-xs text-xs inline-flex items-center gap-1.5 transition-colors">
+                    <i class="fas fa-exchange-alt"></i>
+                    <span>Pindah ke Rencana Lain (<span id="selectedTransferCountBtn">0</span>)</span>
+                </button>
+                <a href="{{ route('plan.create', ['plan_group_id' => $resolvedGroupId]) }}"
+                    class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-1.5 px-3 rounded shadow-xs text-xs inline-flex items-center gap-1.5">
+                    <i class="fas fa-plus"></i> Tambah Item ke Rencana Ini
+                </a>
+            @endif
+            <a href="{{ route('plan.index', array_filter(['production_domain' => $selectedDomain !== 'ALL' ? $selectedDomain : null])) }}" class="text-blue-600 hover:underline text-xs flex items-center gap-1 ml-1">
+                <i class="fas fa-arrow-left"></i> Kembali ke Index
+            </a>
+        </div>
     </div>
 @endsection
 
 @section('content')
+    @php
+        $canMutateGroup = !empty($resolvedGroupId) && auth()->user()->hasRole('ppic') && auth()->user()->product_scope && auth()->user()->product_scope === ($headerScope ?? null);
+        $oldTransferIds = array_map('strval', (array) old('plan_ids', []));
+    @endphp
     <div class="bg-white shadow-md rounded-lg p-4 sm:p-6 h-full flex flex-col space-y-3">
+        @if(session('success'))
+            <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800 flex items-center gap-2">
+                <i class="fas fa-check-circle text-emerald-600"></i>
+                <span>{{ session('success') }}</span>
+            </div>
+        @endif
+        @if(session('error'))
+            <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 flex items-center gap-2">
+                <i class="fas fa-exclamation-triangle text-rose-600"></i>
+                <span>{{ session('error') }}</span>
+            </div>
+        @endif
+        @if($errors->any())
+            <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800">
+                <ul class="list-disc list-inside space-y-0.5">
+                    @foreach($errors->all() as $err)
+                        <li>{{ $err }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
         {{-- SEARCH & FILTER BAR --}}
         <div class="bg-slate-50 border border-slate-200 rounded-lg p-2.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 shadow-xs">
             <div class="relative flex-1 min-w-0">
@@ -126,6 +167,11 @@
                         }
                     @endphp
                     <tr>
+                        @if($canMutateGroup)
+                            <th class="border border-gray-200 px-2 py-2 text-center w-9">
+                                <input type="checkbox" id="selectAllTransfer" class="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" title="Pilih semua item yang memenuhi syarat transfer">
+                            </th>
+                        @endif
                         <th class="border border-gray-200 px-3 py-2 text-center w-10">No</th>
                         <th class="border border-gray-200 px-3 py-2 text-left">{!! sortLink('code', 'Code') !!}</th>
                         <th class="border border-gray-200 px-3 py-2 text-left">{!! sortLink('customer', 'Customer') !!}</th>
@@ -143,7 +189,7 @@
                 </thead>
                 <tbody>
                     <tr id="planNoMatchesRow" class="hidden">
-                        <td colspan="11" class="border border-gray-200 px-3 py-8 text-center text-slate-500 bg-slate-50/50">
+                        <td colspan="{{ $canMutateGroup ? 12 : 11 }}" class="border border-gray-200 px-3 py-8 text-center text-slate-500 bg-slate-50/50">
                             <div class="flex flex-col items-center justify-center gap-1.5">
                                 <i class="fas fa-search text-xl text-slate-400 mb-1"></i>
                                 <p class="font-bold text-slate-700 text-xs sm:text-sm">Tidak ada data yang cocok</p>
@@ -173,6 +219,22 @@
                             ])));
                         @endphp
                         <tr class="plan-row hover:bg-gray-50 text-[12px]" data-search-text="{{ $searchText }}">
+                            @if($canMutateGroup)
+                                <td class="border border-gray-200 px-2 py-2 text-center">
+                                    @if($plan->is_closed)
+                                        <input type="checkbox" disabled class="rounded border-gray-200 bg-gray-100 cursor-not-allowed"
+                                            title="Item berstatus CLOSED tidak dapat ditransfer melalui mekanisme normal.">
+                                        <span class="block text-[9px] font-bold text-rose-600 mt-0.5">CLOSED</span>
+                                    @else
+                                        <input type="checkbox"
+                                            class="transfer-item-checkbox rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                                            value="{{ $plan->id }}"
+                                            data-code="{{ $plan->code }}"
+                                            data-item="{{ $plan->item_name }}"
+                                            {{ in_array((string) $plan->id, $oldTransferIds, true) ? 'checked' : '' }}>
+                                    @endif
+                                </td>
+                            @endif
                             <td class="border border-gray-200 px-3 py-2 text-center text-gray-400">
                                 {{ $index + 1 }}</td>
                             <td class="border border-gray-200 px-3 py-2 font-mono text-xs text-center font-bold">
@@ -238,7 +300,13 @@
                                             <i class="fas fa-edit"></i>
                                         </a>
                                         @php
-                                            $isFrozen = $plan->is_closed || $plan->printOrderLines()->exists() || $plan->castingOrderLines()->exists() || $plan->sandCastingResultLines()->exists() || $plan->items()->exists();
+                                            $isFrozen = $plan->is_closed
+                                                || $plan->printOrderLines()->exists()
+                                                || $plan->castingOrderLines()->exists()
+                                                || $plan->sandCastingResultLines()->exists()
+                                                || $plan->items()->exists()
+                                                || $plan->fittingItems()->exists()
+                                                || $plan->fittingItemAllocations()->exists();
                                         @endphp
                                         @if($isFrozen)
                                             <span class="text-gray-300 cursor-not-allowed" title="{{ $plan->is_closed ? 'Rencana sudah ditutup dan tidak dapat dihapus.' : ($plan->printOrderLines()->exists() ? 'Rencana sudah memiliki SPK cetak dan tidak dapat dihapus.' : (($plan->castingOrderLines()->exists() || $plan->sandCastingResultLines()->exists()) ? 'Rencana sudah memiliki Perintah Cor atau Hasil Cor dan tidak dapat dihapus.' : 'Rencana sudah memiliki data produksi dan tidak dapat dihapus.')) }}">
@@ -274,9 +342,90 @@
     <!-- Hidden Form for Editing Title -->
     <form id="editTitleForm" method="POST" action="{{ route('plan.updateTitle') }}" style="display: none;">
         @csrf
+        <input type="hidden" name="plan_group_id" value="{{ $resolvedGroupId ?? '' }}">
         <input type="hidden" name="date" id="editTitleDate">
+        <input type="hidden" name="old_title" value="{{ $groupTitle ?? $planTitle ?? '' }}">
+        <input type="hidden" name="production_domain" value="{{ $headerDomain ?? '' }}">
         <input type="hidden" name="title" id="editTitleInput">
     </form>
+
+    <!-- Transfer Modal -->
+    @if($canMutateGroup)
+        <div id="transferModal" class="fixed inset-0 z-50 hidden overflow-y-auto" aria-modal="true" role="dialog">
+            <div class="fixed inset-0 bg-slate-900/60" onclick="closeTransferModal()"></div>
+            <div class="relative min-h-screen flex items-center justify-center p-4">
+                <div class="relative bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+                    <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+                        <h3 class="text-sm font-bold flex items-center gap-2">
+                            <i class="fas fa-exchange-alt text-indigo-400"></i>
+                            Transfer Production Code Antar-Rencana
+                        </h3>
+                        <button type="button" onclick="closeTransferModal()" class="text-slate-400 hover:text-white">&times;</button>
+                    </div>
+
+                    <form id="transferForm" method="POST" action="{{ route('plan.transfer') }}" class="p-5 space-y-4 text-xs">
+                        @csrf
+                        <input type="hidden" name="source_group_id" value="{{ $resolvedGroupId }}">
+                        <div id="transferHiddenInputs"></div>
+
+                        <div class="grid grid-cols-2 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                            <div>
+                                <div class="text-[10px] font-bold text-slate-500 uppercase">Kelompok Asal</div>
+                                <div class="font-bold text-slate-900 mt-0.5">{{ $planTitle ?: '-' }}</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] font-bold text-slate-500 uppercase">Jumlah Terpilih</div>
+                                <div class="font-mono font-bold text-indigo-700 mt-0.5"><span id="transferModalCount">0</span> Production Code</div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="text-[11px] font-bold text-slate-700 uppercase mb-1">Daftar Production Code Terpilih</div>
+                            <ul id="transferSelectedList" class="max-h-36 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-white text-[11px]"></ul>
+                        </div>
+
+                        <div>
+                            <label for="target_group_id" class="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                                Kelompok Tujuan <span class="text-rose-600">*</span>
+                            </label>
+                            <select id="target_group_id" name="target_group_id" required
+                                class="w-full rounded-lg border-slate-300 text-xs focus:ring-indigo-500 focus:border-indigo-500">
+                                <option value="">-- Pilih Kelompok Tujuan ({{ $headerDomain }} / {{ $headerScope }}) --</option>
+                                @foreach($transferTargetGroups ?? [] as $tg)
+                                    <option value="{{ $tg->id }}" {{ (string) old('target_group_id') === (string) $tg->id ? 'selected' : '' }}>
+                                        {{ $tg->plan_date->format('Y-m-d') }} &mdash; {{ $tg->title }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            @if(($transferTargetGroups ?? collect())->isEmpty())
+                                <p class="text-[11px] text-amber-700 mt-1">Belum ada kelompok aktif lain dalam domain dan scope yang sama.</p>
+                            @endif
+                        </div>
+
+                        <div>
+                            <label for="transfer_reason" class="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                                Alasan Transfer <span class="text-rose-600">*</span>
+                            </label>
+                            <textarea id="transfer_reason" name="reason" rows="2" required maxlength="500"
+                                placeholder="Jelaskan alasan pemindahan kode produksi..."
+                                class="w-full rounded-lg border-slate-300 text-xs focus:ring-indigo-500 focus:border-indigo-500">{{ old('reason') }}</textarea>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                            <button type="button" onclick="closeTransferModal()"
+                                class="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold">
+                                Batal
+                            </button>
+                            <button type="submit"
+                                class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold">
+                                Konfirmasi Transfer
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
 
     <script>
         function editTitle(date, currentTitle) {
@@ -362,6 +511,76 @@
                     }
                 });
             }
+
+            const transferCheckboxes = Array.from(document.querySelectorAll('.transfer-item-checkbox'));
+            const selectAllTransfer = document.getElementById('selectAllTransfer');
+            const btnOpenTransfer = document.getElementById('btnOpenTransferModal');
+            const countBtnEl = document.getElementById('selectedTransferCountBtn');
+
+            window.refreshTransferSelection = function () {
+                const checked = transferCheckboxes.filter(cb => cb.checked);
+                if (countBtnEl) countBtnEl.textContent = checked.length;
+                if (btnOpenTransfer) btnOpenTransfer.disabled = checked.length === 0;
+                if (selectAllTransfer && transferCheckboxes.length > 0) {
+                    selectAllTransfer.checked = checked.length === transferCheckboxes.length;
+                    selectAllTransfer.indeterminate = checked.length > 0 && checked.length < transferCheckboxes.length;
+                }
+            };
+
+            transferCheckboxes.forEach(cb => cb.addEventListener('change', window.refreshTransferSelection));
+            if (selectAllTransfer) {
+                selectAllTransfer.addEventListener('change', function () {
+                    transferCheckboxes.forEach(cb => {
+                        const row = cb.closest('.plan-row');
+                        if (!row || !row.classList.contains('hidden')) {
+                            cb.checked = selectAllTransfer.checked;
+                        }
+                    });
+                    window.refreshTransferSelection();
+                });
+            }
+            window.refreshTransferSelection();
         });
+
+        function openTransferModal() {
+            const modal = document.getElementById('transferModal');
+            const listEl = document.getElementById('transferSelectedList');
+            const hiddenWrap = document.getElementById('transferHiddenInputs');
+            const countEl = document.getElementById('transferModalCount');
+            const checked = Array.from(document.querySelectorAll('.transfer-item-checkbox')).filter(cb => cb.checked);
+
+            if (!modal || checked.length === 0) return;
+
+            listEl.innerHTML = '';
+            hiddenWrap.innerHTML = '';
+            countEl.textContent = checked.length;
+
+            checked.forEach(cb => {
+                const li = document.createElement('li');
+                li.className = 'px-3 py-1.5 flex items-center justify-between gap-2';
+                const codeSpan = document.createElement('span');
+                codeSpan.className = 'font-mono font-bold text-slate-900';
+                codeSpan.textContent = cb.dataset.code || cb.value;
+                const itemSpan = document.createElement('span');
+                itemSpan.className = 'text-slate-600 truncate';
+                itemSpan.textContent = cb.dataset.item || '';
+                li.appendChild(codeSpan);
+                li.appendChild(itemSpan);
+                listEl.appendChild(li);
+
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'plan_ids[]';
+                input.value = cb.value;
+                hiddenWrap.appendChild(input);
+            });
+
+            modal.classList.remove('hidden');
+        }
+
+        function closeTransferModal() {
+            const modal = document.getElementById('transferModal');
+            if (modal) modal.classList.add('hidden');
+        }
     </script>
 @endsection

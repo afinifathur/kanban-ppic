@@ -6,7 +6,7 @@
             <h1 class="text-lg font-bold text-gray-800 leading-tight">Edit Rencana Produksi</h1>
             <p class="text-gray-500 text-[10px]">ID Rencana: #{{ $plan->id }} | Kode: {{ $plan->code ?? '-' }}</p>
         </div>
-        <a href="{{ route('plan.index', ['date' => $plan->created_at->format('Y-m-d')]) }}"
+        <a href="{{ route('plan.index', $plan->plan_group_id ? ['plan_group_id' => $plan->plan_group_id] : ['date' => $plan->created_at->format('Y-m-d')]) }}"
             class="text-blue-600 hover:underline text-xs flex items-center gap-1">
             <i class="fas fa-arrow-left"></i> Batal
         </a>

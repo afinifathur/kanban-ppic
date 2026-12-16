@@ -83,12 +83,14 @@
         <div class="space-y-3">
             @forelse($dailyStats as $stat)
                 @php
-                    $detailParams = array_filter([
-                        'date' => $stat->plan_date,
-                        'title' => $stat->title,
-                        'production_domain' => $stat->production_domain,
-                        'product_scope' => $stat->product_scope,
-                    ]);
+                    $detailParams = ! empty($stat->plan_group_id)
+                        ? ['plan_group_id' => $stat->plan_group_id]
+                        : array_filter([
+                            'date' => $stat->plan_date,
+                            'title' => $stat->title,
+                            'production_domain' => $stat->production_domain,
+                            'product_scope' => $stat->product_scope,
+                        ]);
                 @endphp
                 <div class="bg-white rounded-lg shadow-sm border border-gray-200 border-l-4 border-l-{{ $stat->aging_color }}-500 hover:shadow-md transition-shadow group">
                     <a href="{{ route('plan.index', $detailParams) }}" class="block p-4">

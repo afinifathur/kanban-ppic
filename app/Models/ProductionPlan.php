@@ -13,6 +13,7 @@ class ProductionPlan extends Model
     protected $fillable = [
         'code',
         'title',
+        'plan_group_id',
         'item_code',
         'item_name',
         'aisi',
@@ -66,6 +67,11 @@ class ProductionPlan extends Model
         }
 
         return null;
+    }
+
+    public function planGroup()
+    {
+        return $this->belongsTo(ProductionPlanGroup::class, 'plan_group_id')->withTrashed();
     }
 
     public function items()

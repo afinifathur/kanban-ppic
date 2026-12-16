@@ -3,12 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Models\ProductionPlan;
+use App\Models\ProductionPlanGroup;
+use App\Services\Plan\PlanManagementService;
 use Illuminate\Http\Request;
+use InvalidArgumentException;
 
 class PlanController extends Controller
 {
+    public function __construct(
+        protected readonly PlanManagementService $planService
+    ) {}
     public function index(Request $request)
     {
+        $planGroupId = $request->query('plan_group_id') ? (int) $request->query('plan_group_id') : null;
         $date = $request->query('date');
         $scope = auth()->user()->product_scope;
         $isPpic = auth()->user()->hasRole('ppic');
@@ -16,28 +23,54 @@ class PlanController extends Controller
         $search = trim((string) $request->query('search', ''));
         $selectedStatus = $request->query('status');
 
-        if ($date) {
+        if ($planGroupId !== null || $date) {
             // Detail View for a specific planning group
-            $groupTitle = $request->query('title');
-            $groupDomain = $request->query('production_domain');
-            $groupScope = $request->query('product_scope') ?: ($isPpic ? $scope : null);
             $sort = $request->query('sort');
             $direction = $request->query('direction', 'asc');
+            $planGroup = null;
 
-            $query = ProductionPlan::whereDate('created_at', $date);
+            if ($planGroupId !== null) {
+                $planGroup = ProductionPlanGroup::whereNull('deleted_at')->find($planGroupId);
+                if (! $planGroup) {
+                    abort(404, 'Kelompok rencana tidak ditemukan atau telah diarsipkan.');
+                }
 
-            if ($groupTitle !== null && $groupTitle !== '') {
-                $query->where('title', $groupTitle);
-            }
+                if ($isPpic && $scope && $planGroup->product_scope !== $scope) {
+                    abort(403, 'Unauthorized.');
+                }
 
-            if ($groupDomain && $groupDomain !== 'ALL') {
-                $query->where('production_domain', $groupDomain);
-            }
+                $date = $planGroup->plan_date->format('Y-m-d');
+                $groupTitle = $planGroup->title;
+                $groupDomain = $planGroup->production_domain;
+                $groupScope = $planGroup->product_scope;
 
-            if ($groupScope) {
-                $query->where('product_scope', $groupScope);
-            } elseif ($isPpic && $scope) {
-                $query->where('product_scope', $scope);
+                // Query strictly by plan_group_id (cross-date transferred items remain in this group)
+                $query = ProductionPlan::where('plan_group_id', $planGroup->id);
+            } else {
+                // Legacy URL fallback (?date=...&title=...&production_domain=...&product_scope=...)
+                $groupTitle = $request->query('title');
+                $groupDomain = $request->query('production_domain');
+                $groupScope = $request->query('product_scope') ?: ($isPpic ? $scope : null);
+
+                $query = ProductionPlan::whereDate('created_at', $date)
+                    ->where(function ($q) {
+                        $q->whereNull('plan_group_id')
+                            ->orWhereHas('planGroup', fn ($gq) => $gq->whereNull('deleted_at'));
+                    });
+
+                if ($groupTitle !== null && $groupTitle !== '') {
+                    $query->where('title', $groupTitle);
+                }
+
+                if ($groupDomain && $groupDomain !== 'ALL') {
+                    $query->where('production_domain', $groupDomain);
+                }
+
+                if ($groupScope) {
+                    $query->where('product_scope', $groupScope);
+                } elseif ($isPpic && $scope) {
+                    $query->where('product_scope', $scope);
+                }
             }
 
             if ($search !== '') {
@@ -113,9 +146,21 @@ class PlanController extends Controller
                 }
             }
 
-            $planTitle = $groupTitle ?: $plans->first()?->title;
-            $headerDomain = $groupDomain && $groupDomain !== 'ALL' ? $groupDomain : $plans->first()?->production_domain;
-            $headerScope = $groupScope ?: $plans->first()?->product_scope;
+            $planTitle = $planGroup?->title ?? ($groupTitle ?: $plans->first()?->title);
+            $headerDomain = $planGroup?->production_domain ?? ($groupDomain && $groupDomain !== 'ALL' ? $groupDomain : $plans->first()?->production_domain);
+            $headerScope = $planGroup ? $planGroup->product_scope : ($groupScope ?: $plans->first()?->product_scope);
+            $resolvedGroupId = $planGroup?->id ?? $plans->first()?->plan_group_id;
+
+            $transferTargetGroups = collect();
+            if ($resolvedGroupId && $headerDomain && $isPpic && $scope && $headerScope === $scope) {
+                $transferTargetGroups = ProductionPlanGroup::whereNull('deleted_at')
+                    ->where('id', '!=', $resolvedGroupId)
+                    ->where('production_domain', $headerDomain)
+                    ->where('product_scope', $headerScope)
+                    ->orderByDesc('plan_date')
+                    ->orderBy('title')
+                    ->get();
+            }
 
             return view('plan.list', compact(
                 'plans',
@@ -130,12 +175,16 @@ class PlanController extends Controller
                 'headerScope',
                 'groupTitle',
                 'groupDomain',
-                'groupScope'
+                'groupScope',
+                'planGroup',
+                'resolvedGroupId',
+                'transferTargetGroups'
             ));
         }
 
         // Summary View (Control Tower Default)
-        $query = ProductionPlan::query();
+        $query = ProductionPlan::query()
+            ->with(['planGroup' => fn ($q) => $q->whereNull('deleted_at')]);
 
         if ($isPpic && $scope) {
             $query->where('product_scope', $scope);
@@ -171,15 +220,24 @@ class PlanController extends Controller
             ->selectRaw('production_plan_id, SUM(qty_executed_good) as total_good')
             ->pluck('total_good', 'production_plan_id');
 
-        // Group by composite key: DATE + title + production_domain + product_scope
+        // Group by plan_group_id when available, falling back to DATE + title + domain + scope
         $grouped = [];
         foreach ($allPlans as $plan) {
-            $planDate = $plan->created_at ? $plan->created_at->format('Y-m-d') : now()->format('Y-m-d');
-            $title = $plan->title ?? '';
-            $domain = $plan->production_domain ?? ProductionPlan::DOMAIN_LOST_WAX;
-            $productScope = $plan->product_scope ?? '';
+            $groupObj = $plan->planGroup;
+            if ($plan->plan_group_id !== null && $groupObj === null) {
+                continue; // Exclude items belonging to archived groups
+            }
 
-            $groupKey = $planDate.'|'.$title.'|'.$domain.'|'.$productScope;
+            $planDate = $groupObj?->plan_date
+                ? $groupObj->plan_date->format('Y-m-d')
+                : ($plan->created_at ? $plan->created_at->format('Y-m-d') : now()->format('Y-m-d'));
+            $title = $groupObj?->title ?? ($plan->title ?? '');
+            $domain = $groupObj?->production_domain ?? ($plan->production_domain ?? ProductionPlan::DOMAIN_LOST_WAX);
+            $productScope = $groupObj ? ($groupObj->product_scope ?? '') : ($plan->product_scope ?? '');
+
+            $groupKey = $groupObj
+                ? 'group_'.$groupObj->id
+                : $planDate.'|'.$title.'|'.$domain.'|'.$productScope;
 
             if ($domain === ProductionPlan::DOMAIN_SAND_CASTING) {
                 $actualGood = (int) ($scGoods[$plan->id] ?? 0);
@@ -191,9 +249,10 @@ class PlanController extends Controller
 
             if (! isset($grouped[$groupKey])) {
                 $grouped[$groupKey] = [
+                    'plan_group_id' => $groupObj?->id,
                     'group_key' => $groupKey,
                     'plan_date' => $planDate,
-                    'title' => $plan->title,
+                    'title' => $title,
                     'production_domain' => $domain,
                     'product_scope' => $productScope,
                     'total_items' => 0,
@@ -280,16 +339,27 @@ class PlanController extends Controller
         return view('plan.index', compact('dailyStats', 'selectedDomain', 'search', 'selectedStatus'));
     }
 
-    public function create()
+    public function create(Request $request)
     {
         $user = auth()->user();
         if (! $user->hasRole('ppic') || ! $user->product_scope) {
             abort(403, 'Hanya user PPIC dengan product scope yang dapat membuat rencana produksi.');
         }
 
+        $targetGroup = null;
+        if ($request->filled('plan_group_id')) {
+            $targetGroup = ProductionPlanGroup::withTrashed()->find((int) $request->query('plan_group_id'));
+            if (! $targetGroup || $targetGroup->trashed()) {
+                abort(404, 'Kelompok rencana tidak ditemukan atau telah diarsipkan.');
+            }
+            if ($targetGroup->product_scope !== $user->product_scope) {
+                abort(403, 'Unauthorized.');
+            }
+        }
+
         $customers = \App\Models\Customer::where('is_active', true)->orderBy('name')->get();
 
-        return view('plan.create', compact('customers'));
+        return view('plan.create', compact('customers', 'targetGroup'));
     }
 
     public function store(Request $request)
@@ -299,6 +369,58 @@ class PlanController extends Controller
             abort(403, 'Hanya user PPIC dengan product scope yang dapat membuat rencana produksi.');
         }
 
+        $isAppendMode = $request->filled('plan_group_id');
+        if ($isAppendMode) {
+            $data = $request->validate([
+                'plan_group_id' => 'required|integer',
+                'plans' => 'required|array|min:1',
+            ]);
+
+            $targetGroup = ProductionPlanGroup::withTrashed()->find((int) $data['plan_group_id']);
+            if (! $targetGroup) {
+                abort(404, 'Kelompok rencana tujuan tidak ditemukan.');
+            }
+            if ($targetGroup->product_scope !== $user->product_scope) {
+                abort(403, 'Unauthorized.');
+            }
+
+            try {
+                $result = $this->planService->addItemsToExistingGroup(
+                    $targetGroup,
+                    $data['plans'],
+                    $user,
+                    $request->input('reason')
+                );
+            } catch (InvalidArgumentException $e) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage(),
+                    'errors' => [],
+                ], 422);
+            }
+
+            if (! ($result['success'] ?? false)) {
+                $errors = $result['errors'] ?? [];
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Validasi gagal: Terdapat '.count($errors).' masalah pada data rencana yang diunggah.',
+                    'errors' => $errors,
+                    'total_submitted' => $result['total_submitted'] ?? count($data['plans']),
+                    'rejected_count' => count($errors),
+                ], 422);
+            }
+
+            $processedCount = (int) ($result['processed'] ?? 0);
+
+            return response()->json([
+                'success' => true,
+                'message' => $processedCount.' Production Code berhasil ditambahkan ke kelompok ['.$targetGroup->title.']!',
+                'processed' => $processedCount,
+                'redirect' => route('plan.index', ['plan_group_id' => $targetGroup->id]),
+            ]);
+        }
+
         $data = $request->validate([
             'date' => 'nullable|date',
             'title' => 'required|string|max:255',
@@ -306,197 +428,37 @@ class PlanController extends Controller
             'plans' => 'required|array|min:1',
         ]);
 
-        $customDate = $data['date'] ?? null;
-        $customTitle = $data['title'] ?? null;
-        $productionDomain = $data['production_domain'];
-        $userScope = $user->product_scope;
-
-        $errors = [];
-        $validatedPlans = [];
-        $seenBatchCodes = [];
-
-        // Pass 1: Row format, required fields, within-batch duplicates, and code normalization
-        foreach ($data['plans'] as $index => $rawPlan) {
-            $rowNumber = $rawPlan['row_number'] ?? ($index + 1);
-
-            $rawCode = $rawPlan['code'] ?? '';
-            $normalizedCode = strtoupper(trim((string) $rawCode));
-
-            $itemCode = isset($rawPlan['item_code']) ? trim((string) $rawPlan['item_code']) : '';
-            $itemName = isset($rawPlan['item_name']) ? trim((string) $rawPlan['item_name']) : '';
-            $poNumber = isset($rawPlan['po_number']) ? trim((string) $rawPlan['po_number']) : '';
-            $qtyPlannedRaw = $rawPlan['qty_planned'] ?? null;
-            $lineNumberRaw = $rawPlan['line_number'] ?? null;
-            $customer = isset($rawPlan['customer']) ? trim((string) $rawPlan['customer']) : null;
-            $aisi = isset($rawPlan['aisi']) ? trim((string) $rawPlan['aisi']) : null;
-            $size = isset($rawPlan['size']) ? trim((string) $rawPlan['size']) : null;
-            $weight = (isset($rawPlan['weight']) && $rawPlan['weight'] !== '' && is_numeric($rawPlan['weight'])) ? (float) $rawPlan['weight'] : null;
-            $poQty = (isset($rawPlan['po_quantity']) && $rawPlan['po_quantity'] !== '' && is_numeric($rawPlan['po_quantity'])) ? (int) $rawPlan['po_quantity'] : null;
-
-            // Required field checks
-            $rowHasError = false;
-
-            if ($normalizedCode === '') {
-                $errors[] = [
-                    'row' => $rowNumber,
-                    'code' => null,
-                    'reason' => 'Kode Produksi (Code) wajib diisi.',
-                ];
-                $rowHasError = true;
-            }
-
-            if ($itemCode === '') {
-                $errors[] = [
-                    'row' => $rowNumber,
-                    'code' => $normalizedCode ?: null,
-                    'reason' => 'Item Code wajib diisi.',
-                ];
-                $rowHasError = true;
-            }
-
-            if ($itemName === '') {
-                $errors[] = [
-                    'row' => $rowNumber,
-                    'code' => $normalizedCode ?: null,
-                    'reason' => 'Item Name wajib diisi.',
-                ];
-                $rowHasError = true;
-            }
-
-            if ($poNumber === '') {
-                $errors[] = [
-                    'row' => $rowNumber,
-                    'code' => $normalizedCode ?: null,
-                    'reason' => 'P.O. Number wajib diisi.',
-                ];
-                $rowHasError = true;
-            }
-
-            if ($qtyPlannedRaw === null || $qtyPlannedRaw === '' || ! is_numeric($qtyPlannedRaw) || (int) $qtyPlannedRaw <= 0) {
-                $errors[] = [
-                    'row' => $rowNumber,
-                    'code' => $normalizedCode ?: null,
-                    'reason' => 'Qty Planned wajib berupa angka lebih dari 0.',
-                ];
-                $rowHasError = true;
-            }
-
-            $lineNumber = (int) filter_var((string) $lineNumberRaw, FILTER_SANITIZE_NUMBER_INT);
-            if ($lineNumber <= 0) {
-                $lineNumber = $index + 1;
-            }
-
-            // Within-batch duplicate check
-            if ($normalizedCode !== '') {
-                if (isset($seenBatchCodes[$normalizedCode])) {
-                    $errors[] = [
-                        'row' => $rowNumber,
-                        'code' => $normalizedCode,
-                        'reason' => "Kode Produksi '{$normalizedCode}' duplikat di dalam batch ini (sama dengan Baris {$seenBatchCodes[$normalizedCode]}).",
-                    ];
-                    $rowHasError = true;
-                } else {
-                    $seenBatchCodes[$normalizedCode] = $rowNumber;
-                }
-            }
-
-            if (! $rowHasError) {
-                $validatedPlans[] = [
-                    'row_number' => $rowNumber,
-                    'code' => $normalizedCode,
-                    'item_code' => $itemCode,
-                    'item_name' => $itemName,
-                    'aisi' => $aisi,
-                    'size' => $size,
-                    'weight' => $weight,
-                    'po_number' => $poNumber,
-                    'po_quantity' => $poQty,
-                    'qty_planned' => (int) $qtyPlannedRaw,
-                    'line_number' => $lineNumber,
-                    'customer' => $customer,
-                ];
-            }
+        try {
+            $result = $this->planService->createPlanWithItems(
+                [
+                    'date' => $data['date'] ?? null,
+                    'title' => $data['title'],
+                    'production_domain' => $data['production_domain'],
+                ],
+                $data['plans'],
+                $user
+            );
+        } catch (InvalidArgumentException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'errors' => [],
+            ], 422);
         }
 
-        // Pass 2: Bulk Database Duplicate Query across all candidate codes (O(1) query)
-        $distinctCodes = array_keys($seenBatchCodes);
-        if (! empty($distinctCodes)) {
-            $existingPlans = ProductionPlan::whereIn('code', $distinctCodes)
-                ->get(['id', 'code', 'title', 'po_number', 'item_code', 'item_name', 'customer', 'created_at', 'production_domain', 'product_scope']);
-
-            if ($existingPlans->isNotEmpty()) {
-                $existingGrouped = $existingPlans->groupBy(fn ($p) => strtoupper(trim((string) $p->code)));
-
-                foreach ($validatedPlans as $vPlan) {
-                    $c = $vPlan['code'];
-                    if ($existingGrouped->has($c)) {
-                        $matches = $existingGrouped->get($c);
-                        $firstMatch = $matches->first();
-                        $matchCount = $matches->count();
-
-                        $details = "ID: {$firstMatch->id}, PO: {$firstMatch->po_number}, Item: {$firstMatch->item_code}";
-                        if ($firstMatch->created_at) {
-                            $details .= ', Tgl: '.$firstMatch->created_at->format('Y-m-d');
-                        }
-                        if ($matchCount > 1) {
-                            $details .= " dan {$matchCount} data historis lainnya";
-                        }
-
-                        $errors[] = [
-                            'row' => $vPlan['row_number'],
-                            'code' => $c,
-                            'reason' => "Kode Produksi '{$c}' sudah terdaftar di sistem ({$details}).",
-                        ];
-                    }
-                }
-            }
-        }
-
-        // Pass 3: All-or-Nothing validation barrier
-        if (! empty($errors)) {
-            usort($errors, fn ($a, $b) => ($a['row'] ?? 0) <=> ($b['row'] ?? 0));
+        if (! ($result['success'] ?? false)) {
+            $errors = $result['errors'] ?? [];
 
             return response()->json([
                 'success' => false,
                 'message' => 'Validasi gagal: Terdapat '.count($errors).' masalah pada data rencana yang diunggah.',
                 'errors' => $errors,
-                'total_submitted' => count($data['plans']),
+                'total_submitted' => $result['total_submitted'] ?? count($data['plans']),
                 'rejected_count' => count($errors),
             ], 422);
         }
 
-        // Pass 4: Transactional persistence
-        \DB::transaction(function () use ($validatedPlans, $customTitle, $customDate, $userScope, $productionDomain) {
-            foreach ($validatedPlans as $plan) {
-                $newPlan = [
-                    'code' => $plan['code'],
-                    'title' => $customTitle,
-                    'item_code' => $plan['item_code'],
-                    'item_name' => $plan['item_name'],
-                    'aisi' => $plan['aisi'],
-                    'size' => $plan['size'],
-                    'weight' => $plan['weight'],
-                    'po_number' => $plan['po_number'],
-                    'po_quantity' => $plan['po_quantity'],
-                    'qty_planned' => $plan['qty_planned'],
-                    'qty_remaining' => $plan['qty_planned'],
-                    'line_number' => $plan['line_number'],
-                    'customer' => $plan['customer'],
-                    'product_scope' => $userScope,
-                    'production_domain' => $productionDomain,
-                    'status' => 'planning',
-                ];
-
-                if ($customDate) {
-                    $newPlan['created_at'] = $customDate.' '.now()->format('H:i:s');
-                    $newPlan['updated_at'] = $customDate.' '.now()->format('H:i:s');
-                }
-
-                ProductionPlan::create($newPlan);
-            }
-        });
-
-        $processedCount = count($validatedPlans);
+        $processedCount = (int) ($result['processed'] ?? 0);
 
         return response()->json([
             'success' => true,
@@ -570,38 +532,31 @@ class PlanController extends Controller
 
         $plan->update($data);
 
-        return redirect()->route('plan.index', ['date' => $plan->created_at->format('Y-m-d')])
+        $redirectParams = $plan->plan_group_id
+            ? ['plan_group_id' => $plan->plan_group_id]
+            : ['date' => $plan->created_at->format('Y-m-d')];
+
+        return redirect()->route('plan.index', $redirectParams)
             ->with('success', 'Rencana berhasil diperbarui.');
     }
 
-    public function destroy(ProductionPlan $plan)
+    public function destroy(Request $request, ProductionPlan $plan)
     {
         $user = auth()->user();
         if (! $user->hasRole('ppic') || ! $user->product_scope || $plan->product_scope !== $user->product_scope) {
             abort(403, 'Unauthorized.');
         }
 
-        // Guard B: Closed Plan
-        if ($plan->is_closed) {
-            return back()->with('error', 'Tidak bisa menghapus rencana yang sudah ditutup.');
+        try {
+            $reason = trim((string) $request->input('reason', ''));
+            $this->planService->deleteItem(
+                $plan,
+                $user,
+                $reason !== '' ? $reason : 'Dihapus melalui halaman Plan'
+            );
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
         }
-
-        // Guard A: Lost Wax Print Order Line exists (Freeze Point)
-        if ($plan->printOrderLines()->exists()) {
-            return back()->with('error', 'Tidak bisa menghapus rencana yang sudah memiliki SPK cetak.');
-        }
-
-        // Guard D: Sand Casting Order Line or Result Line exists
-        if ($plan->castingOrderLines()->exists() || $plan->sandCastingResultLines()->exists()) {
-            return back()->with('error', 'Tidak bisa menghapus rencana yang sudah memiliki Perintah Cor atau Hasil Cor.');
-        }
-
-        // Guard C: Legacy Cor ProductionItem exists
-        if ($plan->items()->exists()) {
-            return back()->with('error', 'Tidak bisa menghapus rencana yang sudah memiliki data produksi.');
-        }
-
-        $plan->delete();
 
         return back()->with('success', 'Rencana berhasil dihapus.');
     }
@@ -614,15 +569,85 @@ class PlanController extends Controller
         }
 
         $request->validate([
-            'date' => 'required|date',
+            'date' => 'required_without:plan_group_id|nullable|date',
             'title' => 'required|string|max:255',
+            'plan_group_id' => 'nullable|integer',
+            'old_title' => 'nullable|string|max:255',
+            'production_domain' => 'nullable|string',
         ]);
 
-        $query = ProductionPlan::whereDate('created_at', $request->date)
-            ->where('product_scope', $user->product_scope);
+        try {
+            if ($request->filled('plan_group_id')) {
+                $group = ProductionPlanGroup::where('product_scope', $user->product_scope)
+                    ->findOrFail((int) $request->input('plan_group_id'));
+                $this->planService->renameGroup($group, $request->input('title'), $user);
+            } else {
+                $groupQuery = ProductionPlanGroup::whereDate('plan_date', $request->date)
+                    ->where('product_scope', $user->product_scope);
 
-        $query->update(['title' => $request->title]);
+                if ($request->filled('old_title')) {
+                    $groupQuery->where('title', $request->input('old_title'));
+                }
+                if ($request->filled('production_domain') && $request->input('production_domain') !== 'ALL') {
+                    $groupQuery->where('production_domain', $request->input('production_domain'));
+                }
+
+                $groups = $groupQuery->get();
+                foreach ($groups as $g) {
+                    $this->planService->renameGroup($g, $request->input('title'), $user);
+                }
+            }
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('success', 'Judul Rencana berhasil diperbarui.');
+    }
+
+    public function transfer(Request $request)
+    {
+        $user = auth()->user();
+        if (! $user->hasRole('ppic') || ! $user->product_scope) {
+            abort(403, 'Hanya user PPIC dengan product scope yang dapat memindahkan kode produksi.');
+        }
+
+        $validated = $request->validate([
+            'source_group_id' => 'required|integer',
+            'target_group_id' => 'required|integer',
+            'plan_ids' => 'required|array|min:1',
+            'plan_ids.*' => 'required|integer',
+            'reason' => 'required|string|max:500',
+        ], [
+            'plan_ids.required' => 'Pilih minimal satu Production Code untuk dipindahkan.',
+            'target_group_id.required' => 'Kelompok tujuan wajib dipilih.',
+            'reason.required' => 'Alasan pemindahan wajib diisi.',
+        ]);
+
+        $sourceGroup = ProductionPlanGroup::withTrashed()->find((int) $validated['source_group_id']);
+        $targetGroup = ProductionPlanGroup::withTrashed()->find((int) $validated['target_group_id']);
+
+        if (! $sourceGroup || ! $targetGroup) {
+            return back()->withInput()->with('error', 'Kelompok asal atau kelompok tujuan tidak ditemukan.');
+        }
+
+        if ($sourceGroup->product_scope !== $user->product_scope || $targetGroup->product_scope !== $user->product_scope) {
+            abort(403, 'Unauthorized product scope.');
+        }
+
+        try {
+            $result = $this->planService->transferItems(
+                $validated['plan_ids'],
+                $targetGroup,
+                $user,
+                $validated['reason'],
+                $sourceGroup
+            );
+        } catch (InvalidArgumentException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('plan.index', ['plan_group_id' => $targetGroup->id])
+            ->with('success', "{$result['moved_count']} Production Code berhasil dipindahkan ke kelompok [{$targetGroup->title}].");
     }
 }
