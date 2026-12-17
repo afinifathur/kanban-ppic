@@ -34,9 +34,14 @@ class OvenBatchPhase5WorkspaceAndCompletionTest extends TestCase
             'name' => 'access_execution',
             'guard_name' => 'web',
         ]);
+        $adminRole = \Spatie\Permission\Models\Role::firstOrCreate([
+            'name' => 'admin',
+            'guard_name' => 'web',
+        ]);
+        $adminRole->givePermissionTo($permExecution);
 
         $this->user = User::factory()->create(['name' => 'Admin PPIC P5']);
-        $this->user->givePermissionTo($permExecution);
+        $this->user->assignRole($adminRole);
     }
 
     private function makeRack(int $num): LostWaxCoatingRack

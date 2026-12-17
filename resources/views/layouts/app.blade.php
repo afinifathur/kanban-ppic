@@ -804,6 +804,7 @@
                                 <span class="text-sm sidebar-text">Rack Monitoring</span>
                             </a>
                         </li>
+                        @if(Auth::user() && Auth::user()->hasRole('admin'))
                         <li>
                             <a href="{{ route('lost-wax.layer-control-reports.index') }}"
                                 class="sidebar-link flex items-center pl-10 pr-6 py-2 hover:bg-slate-800 {{ request()->routeIs('lost-wax.layer-control-reports.*') ? 'text-white font-medium border-l-2 border-amber-400' : 'text-slate-300' }}"
@@ -820,6 +821,7 @@
                                 <span class="text-sm sidebar-text">Daftar Produk Siap Oven</span>
                             </a>
                         </li>
+                        @endif
                         <li>
                             <a href="{{ route('lost-wax.production-status') }}"
                                 class="sidebar-link flex items-center pl-10 pr-6 py-2 hover:bg-slate-800 {{ request()->routeIs('lost-wax.production-status') ? 'text-white font-medium border-l-2 border-amber-400' : 'text-slate-300' }}"

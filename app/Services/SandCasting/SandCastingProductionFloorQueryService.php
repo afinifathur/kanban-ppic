@@ -1747,4 +1747,127 @@ class SandCastingProductionFloorQueryService
             ->orderBy('name', 'asc')
             ->get();
     }
+
+    /**
+     * Lightweight near real-time feed for Mobile QC Defect Verification.
+     * Uses SQL aggregation for summary counts instead of hydrating all historical rows.
+     *
+     * @return array<string, mixed>
+     */
+    public function getQcMobileFeed(?string $stage = null, ?string $search = null, int $queueLimit = 50, int $historyLimit = 20): array
+    {
+        $canonicalStage = null;
+        if ($stage !== null && $stage !== '' && $stage !== 'all') {
+            $canonicalStage = SandCastingStageAuthorizationService::normalizeStage($stage);
+        }
+
+        // 1. Lightweight SQL aggregation for waiting QC summary
+        $waitingAgg = SandCastingStageExecution::query()
+            ->where('status', SandCastingStageExecution::STATUS_WAITING_QC)
+            ->where('defect_qty', '>', 0)
+            ->selectRaw('stage, COUNT(*) as cnt, COALESCE(SUM(defect_qty), 0) as pcs, MAX(updated_at) as max_updated')
+            ->groupBy('stage')
+            ->get();
+
+        $stageCounts = [];
+        foreach (SandCastingStageExecutionService::STAGES as $stg) {
+            $stageCounts[$stg] = 0;
+        }
+        $waitingCount = 0;
+        $waitingPcs = 0;
+        $maxUpdated = '';
+        foreach ($waitingAgg as $row) {
+            $stageCounts[$row->stage] = (int) $row->cnt;
+            $waitingCount += (int) $row->cnt;
+            $waitingPcs += (int) $row->pcs;
+            if ((string) $row->max_updated > $maxUpdated) {
+                $maxUpdated = (string) $row->max_updated;
+            }
+        }
+
+        $confirmedSummary = SandCastingStageExecution::query()
+            ->where('status', SandCastingStageExecution::STATUS_CONFIRMED)
+            ->whereNotNull('qc_verified_at')
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(defect_qty), 0) as pcs')
+            ->first();
+
+        $todayVerifiedCount = SandCastingStageExecution::query()
+            ->where('status', SandCastingStageExecution::STATUS_CONFIRMED)
+            ->whereDate('qc_verified_at', now()->toDateString())
+            ->count();
+
+        // 2. Waiting QC FIFO queue
+        $queueQuery = SandCastingStageExecution::query()
+            ->where('status', SandCastingStageExecution::STATUS_WAITING_QC)
+            ->where('defect_qty', '>', 0)
+            ->with([
+                'castingResultLine.castingResult',
+                'castingResultLine.productionPlan',
+                'castingResultLine.castingOrderLine.castingOrder',
+                'defectEnteredBy',
+                'defects.defectType',
+            ])
+            ->orderBy('defect_entered_at', 'asc')
+            ->orderBy('id', 'asc');
+
+        if ($canonicalStage !== null) {
+            $queueQuery->where('stage', $canonicalStage);
+        }
+
+        if ($search !== null && trim($search) !== '') {
+            $term = '%'.trim($search).'%';
+            $queueQuery->where(function ($q) use ($term) {
+                $q->where('checkpoint_code', 'LIKE', $term)
+                    ->orWhereHas('castingResultLine', function ($lq) use ($term) {
+                        $lq->where('traveler_number', 'LIKE', $term)
+                            ->orWhereHas('castingResult', fn ($cq) => $cq->where('heat_number', 'LIKE', $term))
+                            ->orWhereHas('productionPlan', fn ($pq) => $pq->where('code', 'LIKE', $term)->orWhere('item_name', 'LIKE', $term));
+                    });
+            });
+        }
+
+        $queueItems = $queueQuery->limit($queueLimit)->get()->map(fn ($exec) => $this->formatQcVerificationCard($exec))->values()->all();
+
+        // 3. Recent confirmed history
+        $historyQuery = SandCastingStageExecution::query()
+            ->where('status', SandCastingStageExecution::STATUS_CONFIRMED)
+            ->whereNotNull('qc_verified_at')
+            ->with([
+                'castingResultLine.castingResult',
+                'castingResultLine.productionPlan',
+                'castingResultLine.castingOrderLine.castingOrder',
+                'qcVerifiedBy',
+                'defects.defectType',
+            ])
+            ->orderBy('qc_verified_at', 'desc')
+            ->orderBy('id', 'desc');
+
+        if ($canonicalStage !== null) {
+            $historyQuery->where('stage', $canonicalStage);
+        }
+
+        $historyItems = $historyQuery->limit($historyLimit)->get()->map(fn ($exec) => $this->formatQcVerificationCard($exec))->values()->all();
+
+        $versionHash = sha1(json_encode([
+            'wc' => $waitingCount,
+            'wp' => $waitingPcs,
+            'mu' => $maxUpdated,
+            'cc' => (int) ($confirmedSummary?->cnt ?? 0),
+        ]));
+
+        return [
+            'summary' => [
+                'waiting_qc_count' => $waitingCount,
+                'waiting_qc_defect_pcs' => $waitingPcs,
+                'recorded_count' => (int) ($confirmedSummary?->cnt ?? 0),
+                'recorded_defect_pcs' => (int) ($confirmedSummary?->pcs ?? 0),
+                'today_verified_count' => $todayVerifiedCount,
+                'stage_counts' => $stageCounts,
+            ],
+            'queue' => $queueItems,
+            'history' => $historyItems,
+            'version_hash' => $versionHash,
+            'server_time' => now()->format('H:i:s'),
+        ];
+    }
 }

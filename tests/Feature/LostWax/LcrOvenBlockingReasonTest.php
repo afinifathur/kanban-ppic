@@ -38,9 +38,14 @@ class LcrOvenBlockingReasonTest extends TestCase
             'name' => 'access_execution',
             'guard_name' => 'web',
         ]);
+        $adminRole = \Spatie\Permission\Models\Role::firstOrCreate([
+            'name' => 'admin',
+            'guard_name' => 'web',
+        ]);
+        $adminRole->givePermissionTo($permExecution);
 
-        $this->user = User::factory()->create(['name' => 'PPIC Reason Tester']);
-        $this->user->givePermissionTo($permExecution);
+        $this->user = User::factory()->create(['name' => 'Admin Reason Tester']);
+        $this->user->assignRole($adminRole);
 
         $this->readinessService = app(LcrOvenReadinessService::class);
     }

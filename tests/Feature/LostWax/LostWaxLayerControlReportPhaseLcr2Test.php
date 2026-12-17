@@ -53,7 +53,7 @@ class LostWaxLayerControlReportPhaseLcr2Test extends TestCase
             'name' => 'Admin PPIC PF',
             'email' => 'adminppicpf@peroniks.com',
         ]);
-        $this->adminPpic->assignRole('ppic');
+        $this->adminPpic->assignRole('admin');
 
         $this->unauthorizedSpv = User::factory()->create([
             'name' => 'SPV Lapisan',

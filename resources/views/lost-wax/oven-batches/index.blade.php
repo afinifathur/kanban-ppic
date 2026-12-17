@@ -140,6 +140,10 @@
                                 </thead>
                                 <tbody class="divide-y divide-slate-100 bg-white">
                                     @foreach($readyReports as $eval)
+                                        @php
+                                            $sc = $eval['status_counts'] ?? [];
+                                            $isPartial = ! ($eval['is_fully_ready'] ?? true);
+                                        @endphp
                                         <tr class="hover:bg-emerald-50/30">
                                             <td class="px-4 py-3 text-center">
                                                 <input type="checkbox" name="lcr_ids[]" value="{{ $eval['report_id'] }}"
@@ -148,11 +152,32 @@
                                                     class="ready-lcr-checkbox rounded border-slate-300 text-amber-600 focus:ring-amber-500">
                                             </td>
                                             <td class="px-4 py-3">
-                                                <a href="{{ route('lost-wax.layer-control-reports.show', $eval['report_id']) }}" target="_blank"
-                                                    class="font-mono font-bold text-slate-900 hover:text-amber-700 underline decoration-slate-300">
-                                                    {{ $eval['report_number'] }}
-                                                </a>
+                                                <div class="flex items-center gap-2 flex-wrap">
+                                                    <a href="{{ route('lost-wax.layer-control-reports.show', $eval['report_id']) }}" target="_blank"
+                                                        class="font-mono font-bold text-slate-900 hover:text-amber-700 underline decoration-slate-300">
+                                                        {{ $eval['report_number'] }}
+                                                    </a>
+                                                    <button type="button" onclick="toggleLcrBarcodeDrawer({{ $eval['report_id'] }})"
+                                                        class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200">
+                                                        Pilih Barcode
+                                                    </button>
+                                                </div>
                                                 <div class="text-[11px] text-slate-500">{{ $eval['rack_label'] }}</div>
+                                                <div class="flex flex-wrap gap-1 mt-1 text-[10px]">
+                                                    <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Eligible: {{ $sc['ELIGIBLE'] ?? $eval['ready_count'] }}</span>
+                                                    @if(($sc['WAITING_COATING'] ?? 0) > 0)
+                                                        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Coating: {{ $sc['WAITING_COATING'] }}</span>
+                                                    @endif
+                                                    @if(($sc['CLAIMED'] ?? 0) > 0)
+                                                        <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">Claimed: {{ $sc['CLAIMED'] }}</span>
+                                                    @endif
+                                                    @if(($sc['PAST_OVEN'] ?? 0) > 0)
+                                                        <span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">Lewat Oven: {{ $sc['PAST_OVEN'] }}</span>
+                                                    @endif
+                                                    @if(($sc['EXCEPTION'] ?? 0) > 0)
+                                                        <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800">Exception: {{ $sc['EXCEPTION'] }}</span>
+                                                    @endif
+                                                </div>
                                             </td>
                                             <td class="px-4 py-3 font-mono text-slate-700">{{ $eval['report']->entry_date?->format('Y-m-d') ?? '-' }}</td>
                                             <td class="px-4 py-3 text-right font-mono">
@@ -165,9 +190,42 @@
                                             <td class="px-4 py-3 text-right font-mono font-bold text-slate-900">{{ number_format($eval['pcs_count']) }}</td>
                                             <td class="px-4 py-3 font-mono text-slate-700">{{ $eval['process_date'] ?? '-' }}</td>
                                             <td class="px-4 py-3 text-center">
-                                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                                    SIAP OVEN
-                                                </span>
+                                                @if($isPartial)
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                                        SIAP PARSIAL
+                                                    </span>
+                                                @else
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                                        SIAP OVEN
+                                                    </span>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                        <tr id="lcrTreesRow-{{ $eval['report_id'] }}" class="hidden bg-slate-50/80">
+                                            <td colspan="8" class="px-6 py-3">
+                                                <div class="text-[11px] font-bold text-slate-700 mb-2">
+                                                    Daftar Barcode {{ $eval['report_number'] }} (centang barcode yang akan masuk RFO):
+                                                </div>
+                                                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                                    @foreach(($eval['barcode_items'] ?? []) as $bItem)
+                                                        @php $isElig = $bItem['status'] === 'ELIGIBLE'; @endphp
+                                                        <label class="flex items-start gap-2 p-2 rounded border text-[11px] {{ $isElig ? 'bg-white border-emerald-200 cursor-pointer' : 'bg-slate-100 border-slate-200 opacity-75 cursor-not-allowed' }}">
+                                                            @if($isElig)
+                                                                <input type="checkbox" name="tree_ids[]" value="{{ $bItem['tree_id'] }}"
+                                                                    data-lcr-id="{{ $eval['report_id'] }}"
+                                                                    data-pcs="{{ $bItem['usable_qty'] }}"
+                                                                    class="ready-tree-checkbox mt-0.5 rounded border-slate-300 text-amber-600 focus:ring-amber-500">
+                                                            @else
+                                                                <input type="checkbox" disabled class="mt-0.5 rounded border-slate-300 bg-slate-200">
+                                                            @endif
+                                                            <div class="min-w-0 flex-1">
+                                                                <div class="font-mono font-bold text-slate-900">{{ $bItem['barcode'] }}</div>
+                                                                <div class="text-slate-600 truncate">{{ $bItem['production_code'] }} &bull; {{ $bItem['usable_qty'] }} PCS</div>
+                                                                <div class="text-[10px] {{ $isElig ? 'text-emerald-700' : 'text-rose-700' }}">{{ $bItem['status'] }}: {{ $bItem['reason'] }}</div>
+                                                            </div>
+                                                        </label>
+                                                    @endforeach
+                                                </div>
                                             </td>
                                         </tr>
                                     @endforeach
@@ -404,44 +462,69 @@
                 });
             });
 
-            // LCR selection summary
+            // LCR & per-barcode selection summary
             const checkboxes = Array.from(document.querySelectorAll('.ready-lcr-checkbox'));
+            const treeCheckboxes = Array.from(document.querySelectorAll('.ready-tree-checkbox'));
             const selectAll = document.getElementById('selectAllReady');
             const selectedCountEl = document.getElementById('selectedCount');
             const selectedTanjekEl = document.getElementById('selectedTanjek');
             const selectedPcsEl = document.getElementById('selectedPcs');
             const btnPreview = document.getElementById('btnPreviewBatch');
 
+            window.toggleLcrBarcodeDrawer = function (reportId) {
+                const row = document.getElementById('lcrTreesRow-' + reportId);
+                if (row) row.classList.toggle('hidden');
+            };
+
             function refreshSelectionSummary() {
-                let count = 0;
+                let lcrCount = 0;
                 let tanjek = 0;
                 let pcs = 0;
 
                 checkboxes.forEach(cb => {
-                    if (cb.checked) {
-                        count++;
+                    const trees = treeCheckboxes.filter(t => t.dataset.lcrId === cb.value);
+                    const checkedTrees = trees.filter(t => t.checked);
+                    if (trees.length > 0 && checkedTrees.length > 0) {
+                        cb.checked = true;
+                        lcrCount++;
+                        tanjek += checkedTrees.length;
+                        checkedTrees.forEach(t => { pcs += parseInt(t.dataset.pcs || '0', 10); });
+                    } else if (cb.checked && trees.length === 0) {
+                        lcrCount++;
                         tanjek += parseInt(cb.dataset.tanjek || '0', 10);
                         pcs += parseInt(cb.dataset.pcs || '0', 10);
+                    } else {
+                        cb.checked = false;
                     }
                 });
 
-                if (selectedCountEl) selectedCountEl.textContent = count.toLocaleString('id-ID');
+                if (selectedCountEl) selectedCountEl.textContent = lcrCount.toLocaleString('id-ID');
                 if (selectedTanjekEl) selectedTanjekEl.textContent = tanjek.toLocaleString('id-ID');
                 if (selectedPcsEl) selectedPcsEl.textContent = pcs.toLocaleString('id-ID');
-                if (btnPreview) btnPreview.disabled = count === 0;
+                if (btnPreview) btnPreview.disabled = tanjek === 0;
 
                 if (selectAll && checkboxes.length > 0) {
-                    selectAll.checked = count === checkboxes.length;
-                    selectAll.indeterminate = count > 0 && count < checkboxes.length;
+                    selectAll.checked = lcrCount === checkboxes.length;
+                    selectAll.indeterminate = lcrCount > 0 && lcrCount < checkboxes.length;
                 }
             }
 
-            checkboxes.forEach(cb => cb.addEventListener('change', refreshSelectionSummary));
+            checkboxes.forEach(cb => cb.addEventListener('change', function () {
+                treeCheckboxes.filter(t => t.dataset.lcrId === cb.value).forEach(t => {
+                    t.checked = cb.checked;
+                });
+                refreshSelectionSummary();
+            }));
+
+            treeCheckboxes.forEach(tb => tb.addEventListener('change', refreshSelectionSummary));
 
             if (selectAll) {
                 selectAll.addEventListener('change', function () {
                     checkboxes.forEach(cb => {
                         cb.checked = selectAll.checked;
+                    });
+                    treeCheckboxes.forEach(t => {
+                        t.checked = selectAll.checked;
                     });
                     refreshSelectionSummary();
                 });

@@ -39,9 +39,14 @@ class OvenBatchPhase2UiTest extends TestCase
             'name' => 'access_execution',
             'guard_name' => 'web',
         ]);
+        $adminRole = \Spatie\Permission\Models\Role::firstOrCreate([
+            'name' => 'admin',
+            'guard_name' => 'web',
+        ]);
+        $adminRole->givePermissionTo($permExecution);
 
         $this->authorizedUser = User::factory()->create(['name' => 'Admin PPIC UI']);
-        $this->authorizedUser->givePermissionTo($permExecution);
+        $this->authorizedUser->assignRole($adminRole);
 
         $this->unauthorizedUser = User::factory()->create(['name' => 'User Tanpa Akses']);
     }
@@ -205,10 +210,8 @@ class OvenBatchPhase2UiTest extends TestCase
         $this->recordScan($tReady, 'layer_6', '2026-12-14 09:00:00');
         $this->makeTreeForLcr($lcrReady, $fitLine, ['quantity' => 15, 'status' => 'cancelled', 'current_stage' => 'layer_2']);
 
-        // 2. Not Ready LCR (1 tree stuck at layer_3)
+        // 2. Not Ready LCR (tree stuck at layer_3, 0 eligible)
         $lcrNotReady = $this->makeLcr(102, '2026-12-14');
-        $tOk = $this->makeTreeForLcr($lcrNotReady, $fitLine, ['quantity' => 25, 'current_stage' => 'layer_6']);
-        $this->recordScan($tOk, 'layer_6', '2026-12-14 10:00:00');
         $tBlocker = $this->makeTreeForLcr($lcrNotReady, $fitLine, ['quantity' => 25, 'current_stage' => 'layer_3']);
 
         // 3. Claimed LCR

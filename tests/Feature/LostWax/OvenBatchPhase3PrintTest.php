@@ -38,9 +38,14 @@ class OvenBatchPhase3PrintTest extends TestCase
             'name' => 'access_execution',
             'guard_name' => 'web',
         ]);
+        $adminRole = \Spatie\Permission\Models\Role::firstOrCreate([
+            'name' => 'admin',
+            'guard_name' => 'web',
+        ]);
+        $adminRole->givePermissionTo($permExecution);
 
         $this->authorizedUser = User::factory()->create(['name' => 'Admin PPIC Print']);
-        $this->authorizedUser->givePermissionTo($permExecution);
+        $this->authorizedUser->assignRole($adminRole);
 
         $this->unauthorizedUser = User::factory()->create(['name' => 'Unauthorized Print']);
     }

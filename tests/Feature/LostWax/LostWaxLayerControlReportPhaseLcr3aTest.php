@@ -36,10 +36,10 @@ class LostWaxLayerControlReportPhaseLcr3aTest extends TestCase
 
         $accessExecution = Permission::firstOrCreate(['name' => 'access_execution', 'guard_name' => 'web']);
         $accessPlanning = Permission::firstOrCreate(['name' => 'access_planning', 'guard_name' => 'web']);
-        Role::firstOrCreate(['name' => 'ppic', 'guard_name' => 'web'])->syncPermissions([$accessPlanning, $accessExecution]);
+        Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web'])->syncPermissions([$accessPlanning, $accessExecution]);
 
-        $this->user = User::factory()->create(['email' => 'ppic_lcr3a@peroniks.com']);
-        $this->user->assignRole('ppic');
+        $this->user = User::factory()->create(['email' => 'admin_lcr3a@peroniks.com']);
+        $this->user->assignRole('admin');
 
         $this->rack = LostWaxCoatingRack::create([
             'rack_number' => 5,

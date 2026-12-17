@@ -278,7 +278,8 @@ class OvenBatchPhase1FoundationTest extends TestCase
         $this->assertSame(1, $evals[$lcrReady->id]['active_count']);
         $this->assertCount(2, $evals[$lcrReady->id]['excluded_items']);
 
-        $this->assertFalse($evals[$lcrL5->id]['is_ready']);
+        $this->assertTrue($evals[$lcrL5->id]['is_ready']);
+        $this->assertFalse($evals[$lcrL5->id]['is_fully_ready']);
         $this->assertSame($t2b->barcode, $evals[$lcrL5->id]['blocking_items'][0]['barcode']);
         $this->assertSame('layer_5', $evals[$lcrL5->id]['blocking_items'][0]['current_stage']);
 

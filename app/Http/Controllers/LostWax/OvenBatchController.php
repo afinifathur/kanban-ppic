@@ -79,6 +79,8 @@ class OvenBatchController extends Controller
         $validated = $request->validate([
             'lcr_ids' => 'required|array|min:1',
             'lcr_ids.*' => 'required|integer|exists:lost_wax_layer_control_reports,id',
+            'tree_ids' => 'nullable|array',
+            'tree_ids.*' => 'integer|exists:lost_wax_trees,id',
             'notes' => 'nullable|string|max:1000',
         ], [
             'lcr_ids.required' => 'Pilih minimal satu Layer Control Report yang siap oven.',
@@ -86,7 +88,10 @@ class OvenBatchController extends Controller
         ]);
 
         try {
-            $previewData = $this->ovenBatchService->buildPreviewData($validated['lcr_ids']);
+            $previewData = $this->ovenBatchService->buildPreviewData(
+                $validated['lcr_ids'],
+                $validated['tree_ids'] ?? null
+            );
         } catch (InvalidArgumentException $e) {
             return redirect()
                 ->route('lost-wax.oven-batches.index')
@@ -105,6 +110,8 @@ class OvenBatchController extends Controller
         $validated = $request->validate([
             'lcr_ids' => 'required|array|min:1',
             'lcr_ids.*' => 'required|integer|exists:lost_wax_layer_control_reports,id',
+            'tree_ids' => 'nullable|array',
+            'tree_ids.*' => 'integer|exists:lost_wax_trees,id',
             'notes' => 'nullable|string|max:1000',
             'idempotency_key' => 'nullable|string|max:64',
         ], [
@@ -117,7 +124,8 @@ class OvenBatchController extends Controller
                 $validated['lcr_ids'],
                 $request->user(),
                 $validated['notes'] ?? null,
-                $validated['idempotency_key'] ?? null
+                $validated['idempotency_key'] ?? null,
+                $validated['tree_ids'] ?? null
             );
         } catch (InvalidArgumentException|RuntimeException $e) {
             return redirect()

@@ -17,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->alias([
             'permission' => \App\Http\Middleware\CheckPermission::class,
+            'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
             'prevent.qc.mutation' => \App\Http\Middleware\PreventQcMutation::class,
         ]);
         $middleware->trustProxies(at: '*');

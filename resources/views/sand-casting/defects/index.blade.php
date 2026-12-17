@@ -1,27 +1,28 @@
 @extends('layouts.app')
 
 @section('top_bar')
-    <div class="flex items-center justify-between">
-        <div class="flex flex-col">
-            <h1 class="text-base font-bold text-slate-800 leading-tight flex items-center gap-2">
-                <i class="fas fa-tools text-amber-500"></i>
-                Pencatatan Kerusakan (PPIC)
+    <div class="w-full flex items-center justify-between gap-2 min-w-0">
+        <div class="flex flex-col min-w-0">
+            <h1 class="text-[13px] sm:text-base font-bold text-slate-800 leading-tight flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <i class="fas fa-tools text-amber-500 shrink-0"></i>
+                <span class="truncate">Pencatatan Kerusakan (PPIC)</span>
             </h1>
-            <p class="text-slate-500 text-[11px]">Pencatatan & penambahan kumulatif defect Sand Casting</p>
+            <p class="hidden sm:block text-slate-500 text-[11px] truncate">Pencatatan & penambahan kumulatif defect Sand Casting</p>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
             @if(app(\App\Services\SandCasting\SandCastingStageAuthorizationService::class)->canRecordDefect(auth()->user()))
                 <a href="{{ route('sand-casting.defects.mobile') }}" target="_blank" rel="noopener noreferrer"
-                    class="bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 font-bold px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition">
+                    title="Mobile Defect Scanner" aria-label="Mobile Defect Scanner"
+                    class="bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 font-bold px-2 sm:px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition shrink-0">
                     <i class="fas fa-mobile-alt text-amber-600"></i>
-                    Mobile Defect Scanner
+                    <span class="hidden sm:inline">Mobile Defect Scanner</span>
                 </a>
             @endif
-            <a href="{{ route('sand-casting.qc-defects.index') }}" class="bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 font-bold px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition">
+            <a href="{{ route('sand-casting.qc-defects.index') }}" class="hidden md:flex bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 font-bold px-2.5 py-1 rounded-lg text-xs items-center gap-1.5 shadow-xs transition shrink-0">
                 <i class="fas fa-microscope text-blue-600"></i>
                 Verifikasi QC
             </a>
-            <a href="{{ route('sand-casting.kanban.index') }}" class="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition">
+            <a href="{{ route('sand-casting.kanban.index') }}" class="hidden md:flex bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold px-2.5 py-1 rounded-lg text-xs items-center gap-1.5 shadow-xs transition shrink-0">
                 <i class="fas fa-columns text-indigo-500"></i>
                 Kanban Floor
             </a>

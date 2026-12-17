@@ -172,6 +172,9 @@
                 @foreach($previewData['lcr_ids'] as $lcrId)
                     <input type="hidden" name="lcr_ids[]" value="{{ $lcrId }}">
                 @endforeach
+                @foreach(($previewData['tree_ids'] ?? []) as $treeId)
+                    <input type="hidden" name="tree_ids[]" value="{{ $treeId }}">
+                @endforeach
 
                 <div>
                     <label for="notes" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Catatan (Opsional)</label>

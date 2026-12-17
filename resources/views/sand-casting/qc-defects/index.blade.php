@@ -1,23 +1,22 @@
 @extends('layouts.app')
 
 @section('top_bar')
-    <div class="flex items-center justify-between">
-        <div class="flex flex-col">
-            <h1 class="text-base font-bold text-slate-800 leading-tight flex items-center gap-2">
-                <i class="fas fa-microscope text-blue-600"></i>
-                VERIFIKASI KERUSAKAN (QC)
+    <div class="w-full flex items-center justify-between gap-2 min-w-0">
+        <div class="flex flex-col min-w-0">
+            <h1 class="text-[13px] sm:text-base font-bold text-slate-800 leading-tight flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <i class="fas fa-microscope text-blue-600 shrink-0"></i>
+                <span class="truncate">VERIFIKASI KERUSAKAN (QC)</span>
             </h1>
-            <p class="text-slate-500 text-[11px]">Verifikasi detail breakdown defect Sand Casting sebelum proses dilanjutkan.</p>
+            <p class="hidden sm:block text-slate-500 text-[11px] truncate">Verifikasi detail breakdown defect Sand Casting sebelum proses dilanjutkan.</p>
         </div>
-        <div class="flex items-center gap-2">
-            <a href="{{ route('sand-casting.defects.index') }}" class="bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 font-bold px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition">
-                <i class="fas fa-tools text-amber-500"></i>
-                Pencatatan PPIC
-            </a>
-            <a href="{{ route('sand-casting.kanban.index') }}" class="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition">
-                <i class="fas fa-columns text-indigo-500"></i>
-                Kanban Floor
-            </a>
+        <div class="flex items-center gap-2 shrink-0">
+            @if(app(\App\Services\SandCasting\SandCastingStageAuthorizationService::class)->canVerifyQc(auth()->user()))
+                <a href="{{ route('sand-casting.qc-defects.mobile') }}" target="_blank" rel="noopener noreferrer"
+                    class="bg-blue-600 border border-blue-700 hover:bg-blue-700 text-white font-bold px-2.5 py-1 rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition shrink-0">
+                    <i class="fas fa-mobile-alt"></i>
+                    <span>Mobile QC</span>
+                </a>
+            @endif
         </div>
     </div>
 @endsection

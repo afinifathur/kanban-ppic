@@ -5,6 +5,7 @@ namespace App\Services\LostWax;
 use App\Models\LostWaxLayerControlReport;
 use App\Models\LostWaxOvenBatchItem;
 use App\Models\LostWaxOvenBatchReport;
+use App\Models\LostWaxOvenBatchTreeClaim;
 use App\Models\LostWaxTree;
 use App\Models\ProductionPlan;
 use Carbon\Carbon;
@@ -13,8 +14,18 @@ use InvalidArgumentException;
 
 class LcrOvenReadinessService
 {
+    public const STATUS_ELIGIBLE = 'ELIGIBLE';
+
+    public const STATUS_WAITING_COATING = 'WAITING_COATING';
+
+    public const STATUS_CLAIMED = 'CLAIMED';
+
+    public const STATUS_PAST_OVEN = 'PAST_OVEN';
+
+    public const STATUS_EXCEPTION = 'EXCEPTION';
+
     /**
-     * Evaluate oven readiness for one or more Layer Control Reports without N+1 queries.
+     * Evaluate oven readiness per barcode (lost_wax_tree_id) for one or more Layer Control Reports without N+1 queries.
      *
      * @param  array<int>|Collection<int, int|LostWaxLayerControlReport>  $reportsOrIds
      * @return array<int, array<string, mixed>> Keyed by report ID
@@ -51,6 +62,22 @@ class LcrOvenReadinessService
             ->get()
             ->keyBy('id');
 
+        $allTreeIds = $reports
+            ->flatMap(fn ($r) => $r->items->pluck('lost_wax_tree_id'))
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $activeClaimsByTreeId = empty($allTreeIds)
+            ? collect()
+            : LostWaxOvenBatchTreeClaim::with('batch')
+                ->whereIn('lost_wax_tree_id', $allTreeIds)
+                ->where('claim_status', LostWaxOvenBatchTreeClaim::STATUS_ACTIVE)
+                ->get()
+                ->keyBy('lost_wax_tree_id');
+
         $claimedMap = LostWaxOvenBatchReport::with('batch')
             ->whereIn('active_lcr_report_id', $ids)
             ->get()
@@ -60,7 +87,7 @@ class LcrOvenReadinessService
         foreach ($ids as $id) {
             $report = $reports->get($id);
             if ($report) {
-                $results[$id] = $this->evaluateSingleReport($report, $claimedMap->get($id));
+                $results[$id] = $this->evaluateSingleReport($report, $claimedMap->get($id), $activeClaimsByTreeId);
             }
         }
 
@@ -68,34 +95,67 @@ class LcrOvenReadinessService
     }
 
     /**
-     * Evaluate a single pre-loaded Layer Control Report.
+     * Evaluate a single pre-loaded Layer Control Report with per-barcode classification.
      *
+     * @param  Collection<int, LostWaxOvenBatchTreeClaim>|null  $activeClaimsByTreeId
      * @return array<string, mixed>
      */
     public function evaluateSingleReport(
         LostWaxLayerControlReport $report,
-        ?LostWaxOvenBatchReport $activeClaim = null
+        ?LostWaxOvenBatchReport $activeClaim = null,
+        ?Collection $activeClaimsByTreeId = null
     ): array {
         $tz = config('app.timezone', 'Asia/Jakarta');
 
         $activeCount = 0;
         $readyCount = 0;
+        $anyActiveClaimCount = 0;
         $blockingItems = [];
         $excludedItems = [];
+        $barcodeItems = [];
+        $eligibleTreeIds = [];
         $categoryAnomalies = [];
         $readyAllocations = [];
         $latestFinalScanAt = null;
         $totalReadyTanjek = 0;
         $totalReadyPcs = 0;
 
+        $statusCounts = [
+            self::STATUS_ELIGIBLE => 0,
+            self::STATUS_WAITING_COATING => 0,
+            self::STATUS_CLAIMED => 0,
+            self::STATUS_PAST_OVEN => 0,
+            self::STATUS_EXCEPTION => 0,
+        ];
+
+        $claimsMap = $activeClaimsByTreeId ?? collect();
+
         foreach ($report->items as $lcrItem) {
             $tree = $lcrItem->tree;
             if (! $tree) {
+                $statusCounts[self::STATUS_EXCEPTION]++;
+                $reason = 'Data pohon tidak ditemukan.';
                 $blockingItems[] = [
                     'tree_id' => (int) $lcrItem->lost_wax_tree_id,
                     'barcode' => $lcrItem->barcode,
                     'current_stage' => 'missing',
-                    'reason' => 'Data pohon tidak ditemukan.',
+                    'status' => self::STATUS_EXCEPTION,
+                    'reason' => $reason,
+                ];
+                $barcodeItems[] = [
+                    'tree_id' => (int) $lcrItem->lost_wax_tree_id,
+                    'barcode' => $lcrItem->barcode,
+                    'status' => self::STATUS_EXCEPTION,
+                    'reason' => $reason,
+                    'production_code' => $lcrItem->production_code_snapshot ?? '-',
+                    'item_name' => $lcrItem->item_name_snapshot ?? '-',
+                    'aisi' => $lcrItem->aisi_snapshot ?? '-',
+                    'size' => $lcrItem->size_snapshot ?? '-',
+                    'usable_qty' => 0,
+                    'current_stage' => 'missing',
+                    'claimed_batch_number' => null,
+                    'allocations' => [],
+                    'final_scan_at' => null,
                 ];
                 $activeCount++;
 
@@ -106,31 +166,30 @@ class LcrOvenReadinessService
             $isCutoff = ($statusLower === 'historical_cutoff' || $tree->activeHistoricalCutoffTree !== null);
             $usableQty = (int) $tree->usable_quantity;
 
-            if ($statusLower === 'cancelled') {
+            if ($statusLower === 'cancelled' || $isCutoff || $usableQty <= 0) {
+                $statusCounts[self::STATUS_EXCEPTION]++;
+                $exReason = $statusLower === 'cancelled'
+                    ? 'cancelled'
+                    : ($isCutoff ? 'historical_cutoff' : 'usable_quantity_zero');
                 $excludedItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
-                    'reason' => 'cancelled',
+                    'reason' => $exReason,
                 ];
-
-                continue;
-            }
-
-            if ($isCutoff) {
-                $excludedItems[] = [
+                $barcodeItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
-                    'reason' => 'historical_cutoff',
-                ];
-
-                continue;
-            }
-
-            if ($usableQty <= 0) {
-                $excludedItems[] = [
-                    'tree_id' => (int) $tree->id,
-                    'barcode' => $tree->barcode,
-                    'reason' => 'usable_quantity_zero',
+                    'status' => self::STATUS_EXCEPTION,
+                    'reason' => $exReason,
+                    'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
+                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
+                    'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
+                    'usable_qty' => $usableQty,
+                    'current_stage' => $tree->current_stage ?? '-',
+                    'claimed_batch_number' => null,
+                    'allocations' => [],
+                    'final_scan_at' => null,
                 ];
 
                 continue;
@@ -138,13 +197,19 @@ class LcrOvenReadinessService
 
             $activeCount++;
 
-            // Canonical ReadyForOvenService criteria
-            $hasActiveOven = $tree->current_stage === 'oven'
+            $treeClaim = $claimsMap->get((int) $tree->id);
+            if ($treeClaim) {
+                $anyActiveClaimCount++;
+            }
+
+            // 1. Check PAST_OVEN (never becomes ELIGIBLE even without a claim)
+            $stageLower = strtolower(trim((string) ($tree->current_stage ?? '')));
+            $hasActiveOven = in_array($stageLower, ['oven', 'siap_cor', 'hasil_cor', 'completed'], true)
                 || $tree->scanEvents->where('stage', 'oven')->where('result', 'success')->isNotEmpty();
 
             if ($hasActiveOven) {
-                $stageKey = strtolower(trim((string) ($tree->current_stage ?? '')));
-                $reason = match ($stageKey) {
+                $statusCounts[self::STATUS_PAST_OVEN]++;
+                $reason = match ($stageLower) {
                     'oven' => 'Sudah masuk tahap oven, belum mencapai Siap Cor.',
                     'siap_cor' => 'Sudah selesai oven dan mencapai tahap Siap Cor.',
                     'completed' => 'Proses produksi sudah selesai.',
@@ -156,12 +221,60 @@ class LcrOvenReadinessService
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
                     'current_stage' => $tree->current_stage ?? 'oven',
+                    'status' => self::STATUS_PAST_OVEN,
                     'reason' => $reason,
+                ];
+                $barcodeItems[] = [
+                    'tree_id' => (int) $tree->id,
+                    'barcode' => $tree->barcode,
+                    'status' => self::STATUS_PAST_OVEN,
+                    'reason' => $reason,
+                    'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
+                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
+                    'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
+                    'usable_qty' => $usableQty,
+                    'current_stage' => $tree->current_stage ?? 'oven',
+                    'claimed_batch_number' => null,
+                    'allocations' => [],
+                    'final_scan_at' => null,
                 ];
 
                 continue;
             }
 
+            // 2. Check CLAIMED in active RFO
+            if ($treeClaim) {
+                $statusCounts[self::STATUS_CLAIMED]++;
+                $claimedBatchNum = $treeClaim->batch?->batch_number ?? ('ID '.$treeClaim->batch_id);
+                $reason = "Sudah masuk dokumen RFO aktif ({$claimedBatchNum}).";
+                $blockingItems[] = [
+                    'tree_id' => (int) $tree->id,
+                    'barcode' => $tree->barcode,
+                    'current_stage' => $tree->current_stage ?? '-',
+                    'status' => self::STATUS_CLAIMED,
+                    'reason' => $reason,
+                ];
+                $barcodeItems[] = [
+                    'tree_id' => (int) $tree->id,
+                    'barcode' => $tree->barcode,
+                    'status' => self::STATUS_CLAIMED,
+                    'reason' => $reason,
+                    'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
+                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
+                    'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
+                    'usable_qty' => $usableQty,
+                    'current_stage' => $tree->current_stage ?? '-',
+                    'claimed_batch_number' => $claimedBatchNum,
+                    'allocations' => [],
+                    'final_scan_at' => null,
+                ];
+
+                continue;
+            }
+
+            // 3. Check coating completion (layer_6 or layer_7 when require_layer_7)
             $requiresLayer7 = (bool) ($tree->require_layer_7 || ($tree->workOrder && $tree->workOrder->require_layer_7));
 
             if ($tree->current_stage === 'layer_7') {
@@ -169,13 +282,31 @@ class LcrOvenReadinessService
             } elseif ($tree->current_stage === 'layer_6' && ! $requiresLayer7) {
                 $finalStage = 'layer_6';
             } else {
+                $statusCounts[self::STATUS_WAITING_COATING]++;
+                $reason = $requiresLayer7
+                    ? 'Belum mencapai Layer 7 (tahap saat ini: '.($tree->current_stage ?? '-').').'
+                    : 'Belum mencapai Layer 6 (tahap saat ini: '.($tree->current_stage ?? '-').').';
                 $blockingItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
                     'current_stage' => $tree->current_stage ?? 'sebelum_scan',
-                    'reason' => $requiresLayer7
-                        ? 'Belum mencapai Layer 7 (tahap saat ini: '.($tree->current_stage ?? '-').').'
-                        : 'Belum mencapai Layer 6 (tahap saat ini: '.($tree->current_stage ?? '-').').',
+                    'status' => self::STATUS_WAITING_COATING,
+                    'reason' => $reason,
+                ];
+                $barcodeItems[] = [
+                    'tree_id' => (int) $tree->id,
+                    'barcode' => $tree->barcode,
+                    'status' => self::STATUS_WAITING_COATING,
+                    'reason' => $reason,
+                    'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
+                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
+                    'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
+                    'usable_qty' => $usableQty,
+                    'current_stage' => $tree->current_stage ?? 'sebelum_scan',
+                    'claimed_batch_number' => null,
+                    'allocations' => [],
+                    'final_scan_at' => null,
                 ];
 
                 continue;
@@ -192,19 +323,40 @@ class LcrOvenReadinessService
                 ->first();
 
             if (! $finalStageEvent) {
+                $statusCounts[self::STATUS_WAITING_COATING]++;
+                $reason = "Scan {$finalStage} yang valid tidak ditemukan atau sudah di-void.";
                 $blockingItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
                     'current_stage' => $tree->current_stage,
-                    'reason' => "Scan {$finalStage} yang valid tidak ditemukan atau sudah di-void.",
+                    'status' => self::STATUS_WAITING_COATING,
+                    'reason' => $reason,
+                ];
+                $barcodeItems[] = [
+                    'tree_id' => (int) $tree->id,
+                    'barcode' => $tree->barcode,
+                    'status' => self::STATUS_WAITING_COATING,
+                    'reason' => $reason,
+                    'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
+                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
+                    'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
+                    'usable_qty' => $usableQty,
+                    'current_stage' => $tree->current_stage,
+                    'claimed_batch_number' => null,
+                    'allocations' => [],
+                    'final_scan_at' => null,
                 ];
 
                 continue;
             }
 
+            // 4. ELIGIBLE
+            $statusCounts[self::STATUS_ELIGIBLE]++;
             $readyCount++;
             $totalReadyTanjek++;
             $totalReadyPcs += $usableQty;
+            $eligibleTreeIds[] = (int) $tree->id;
 
             $scannedAt = $finalStageEvent->scanned_at instanceof Carbon
                 ? $finalStageEvent->scanned_at->copy()->setTimezone($tz)
@@ -223,31 +375,51 @@ class LcrOvenReadinessService
                 ];
             }
 
+            $treeAllocRows = [];
             foreach ($resolved['rows'] as $row) {
                 $row['lcr_report_id'] = (int) $report->id;
                 $row['lcr_report_number_snapshot'] = $report->report_number;
                 $readyAllocations[] = $row;
+                $treeAllocRows[] = $row;
             }
+
+            $barcodeItems[] = [
+                'tree_id' => (int) $tree->id,
+                'barcode' => $tree->barcode,
+                'status' => self::STATUS_ELIGIBLE,
+                'reason' => 'Siap masuk RFO.',
+                'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
+                'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
+                'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
+                'usable_qty' => $usableQty,
+                'current_stage' => $tree->current_stage,
+                'claimed_batch_number' => null,
+                'allocations' => $treeAllocRows,
+                'final_scan_at' => $scannedAt,
+            ];
         }
 
         $isConfirmed = $report->status === LostWaxLayerControlReport::STATUS_CONFIRMED;
-        $isClaimed = $activeClaim !== null;
         $hasActiveTrees = $activeCount > 0;
-        $allActiveReady = $hasActiveTrees && empty($blockingItems);
-        $isReady = $isConfirmed && ! $isClaimed && $allActiveReady;
+        $hasEligible = $readyCount > 0;
+        $isFullyClaimed = $activeClaim !== null
+            || ($hasActiveTrees && ! $hasEligible && $anyActiveClaimCount > 0 && $statusCounts[self::STATUS_WAITING_COATING] === 0);
+        $isReady = $isConfirmed && $hasEligible;
+        $isFullyReady = $isConfirmed && $hasEligible && empty($blockingItems);
 
         $ineligibleReasons = [];
         if (! $isConfirmed) {
             $ineligibleReasons[] = "LCR {$report->report_number} belum berstatus CONFIRMED.";
         }
-        if ($isClaimed) {
-            $batchNum = $activeClaim->batch?->batch_number ?? ('ID '.$activeClaim->batch_id);
-            $ineligibleReasons[] = "LCR {$report->report_number} sudah tergabung dalam dokumen Siap Oven aktif ({$batchNum}).";
+        if ($isFullyClaimed) {
+            $batchNum = $activeClaim?->batch?->batch_number ?? 'RFO aktif';
+            $ineligibleReasons[] = "LCR {$report->report_number} seluruhnya sudah tergabung dalam dokumen Siap Oven aktif ({$batchNum}).";
         }
         if (! $hasActiveTrees) {
             $ineligibleReasons[] = "LCR {$report->report_number} tidak memiliki barcode aktif (seluruhnya cancelled/cutoff/afkir).";
-        } elseif (! empty($blockingItems)) {
-            $ineligibleReasons[] = "LCR {$report->report_number} masih memiliki ".count($blockingItems).' barcode yang belum siap oven.';
+        } elseif (! $hasEligible) {
+            $ineligibleReasons[] = "LCR {$report->report_number} belum siap oven (tidak ada barcode yang eligible).";
         }
 
         $processDate = $latestFinalScanAt ? $latestFinalScanAt->toDateString() : null;
@@ -258,12 +430,16 @@ class LcrOvenReadinessService
             'report_number' => $report->report_number,
             'rack_label' => $report->rack_label_snapshot,
             'is_confirmed' => $isConfirmed,
-            'is_claimed' => $isClaimed,
+            'is_claimed' => $isFullyClaimed,
             'claimed_batch_number' => $activeClaim?->batch?->batch_number,
             'is_ready' => $isReady,
+            'is_fully_ready' => $isFullyReady,
             'ineligible_reasons' => $ineligibleReasons,
             'active_count' => $activeCount,
             'ready_count' => $readyCount,
+            'eligible_tree_ids' => $eligibleTreeIds,
+            'status_counts' => $statusCounts,
+            'barcode_items' => $barcodeItems,
             'blocking_items' => $blockingItems,
             'excluded_items' => $excludedItems,
             'category_anomalies' => $categoryAnomalies,

@@ -214,19 +214,21 @@ Route::middleware(['auth'])->group(function () {
             // Rack Monitoring
             Route::get('/rack-monitor', [\App\Http\Controllers\LostWax\RackMonitorController::class, 'index'])->name('rack-monitor.index');
 
-            // Layer Control Report Generator
-            Route::get('/layer-control-reports', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'index'])->name('layer-control-reports.index');
-            Route::post('/layer-control-reports/preview', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'preview'])->name('layer-control-reports.preview');
-            Route::post('/layer-control-reports/confirm', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'confirm'])->name('layer-control-reports.confirm');
-            Route::get('/layer-control-reports/{report}', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'show'])->name('layer-control-reports.show');
-            Route::get('/layer-control-reports/{report}/print', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'print'])->name('layer-control-reports.print');
+            // Layer Control Report Generator & Daftar Produk Siap Oven (Admin only)
+            Route::middleware(['role:admin'])->group(function () {
+                Route::get('/layer-control-reports', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'index'])->name('layer-control-reports.index');
+                Route::post('/layer-control-reports/preview', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'preview'])->name('layer-control-reports.preview');
+                Route::post('/layer-control-reports/confirm', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'confirm'])->name('layer-control-reports.confirm');
+                Route::get('/layer-control-reports/{report}', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'show'])->name('layer-control-reports.show');
+                Route::get('/layer-control-reports/{report}/print', [\App\Http\Controllers\LostWax\LayerControlReportController::class, 'print'])->name('layer-control-reports.print');
 
-            // Daftar Produk Siap Oven (Phase 2 & 3)
-            Route::get('/oven-batches', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'index'])->name('oven-batches.index');
-            Route::post('/oven-batches/preview', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'preview'])->name('oven-batches.preview');
-            Route::post('/oven-batches/confirm', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'confirm'])->name('oven-batches.confirm');
-            Route::get('/oven-batches/{batch}', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'show'])->name('oven-batches.show');
-            Route::get('/oven-batches/{batch}/print', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'print'])->name('oven-batches.print');
+                // Daftar Produk Siap Oven (Phase 2 & 3)
+                Route::get('/oven-batches', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'index'])->name('oven-batches.index');
+                Route::post('/oven-batches/preview', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'preview'])->name('oven-batches.preview');
+                Route::post('/oven-batches/confirm', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'confirm'])->name('oven-batches.confirm');
+                Route::get('/oven-batches/{batch}', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'show'])->name('oven-batches.show');
+                Route::get('/oven-batches/{batch}/print', [\App\Http\Controllers\LostWax\OvenBatchController::class, 'print'])->name('oven-batches.print');
+            });
 
             // Antrean & Dokumen Barang Siap Oven
             Route::get('/reports/ready-for-oven', [\App\Http\Controllers\LostWax\ReadyForOvenController::class, 'index'])->name('reports.ready-for-oven.index');
@@ -373,6 +375,11 @@ Route::middleware(['auth'])->group(function () {
         // QC Defect Verification Routes (Admin QC)
         Route::prefix('qc-defects')->name('qc-defects.')->group(function () {
             Route::get('/', [\App\Http\Controllers\SandCasting\QcDefectVerificationController::class, 'index'])->name('index');
+            Route::get('/mobile', [\App\Http\Controllers\SandCasting\QcDefectVerificationController::class, 'mobile'])->name('mobile');
+            Route::get('/mobile/feed', [\App\Http\Controllers\SandCasting\QcDefectVerificationController::class, 'mobileFeed'])->name('mobile-feed');
+            Route::get('/lookup-ktr/{travelerNumber}', [\App\Http\Controllers\SandCasting\QcDefectVerificationController::class, 'lookupKtr'])->name('lookup-ktr');
+            Route::post('/{execution}/mobile-save-draft', [\App\Http\Controllers\SandCasting\QcDefectVerificationController::class, 'mobileSaveDraft'])->name('mobile-save-draft');
+            Route::post('/{execution}/mobile-verify', [\App\Http\Controllers\SandCasting\QcDefectVerificationController::class, 'mobileVerify'])->name('mobile-verify');
             Route::post('/{execution}/verify', [\App\Http\Controllers\SandCasting\QcDefectVerificationController::class, 'verify'])->name('verify');
             Route::post('/{execution}/save-draft', [\App\Http\Controllers\SandCasting\QcDefectVerificationController::class, 'saveDraft'])->name('save-draft');
         });

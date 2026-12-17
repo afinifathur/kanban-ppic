@@ -16,6 +16,7 @@ class LostWaxOvenBatchItem extends Model
 
     protected $fillable = [
         'batch_id',
+        'revision_id',
         'category',
         'lcr_report_id',
         'lcr_report_number_snapshot',
@@ -38,6 +39,7 @@ class LostWaxOvenBatchItem extends Model
 
     protected $casts = [
         'batch_id' => 'integer',
+        'revision_id' => 'integer',
         'lcr_report_id' => 'integer',
         'lost_wax_tree_id' => 'integer',
         'production_plan_id' => 'integer',
@@ -64,6 +66,11 @@ class LostWaxOvenBatchItem extends Model
     public function batch(): BelongsTo
     {
         return $this->belongsTo(LostWaxOvenBatch::class, 'batch_id');
+    }
+
+    public function revision(): BelongsTo
+    {
+        return $this->belongsTo(LostWaxOvenBatchRevision::class, 'revision_id');
     }
 
     public function lcrReport(): BelongsTo

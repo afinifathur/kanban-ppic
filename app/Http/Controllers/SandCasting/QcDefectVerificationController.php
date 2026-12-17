@@ -352,4 +352,230 @@ class QcDefectVerificationController extends Controller
             return back()->withInput()->with('error', 'Terjadi kesalahan sistem: '.$e->getMessage());
         }
     }
+
+    /**
+     * Render the mobile-friendly Android QC Defect Classification & Near Real-Time interface.
+     */
+    public function mobile(Request $request): View
+    {
+        $user = auth()->user();
+
+        try {
+            $this->authorizationService->authorizeVerifyQc($user);
+        } catch (AuthorizationException $e) {
+            abort(403, $e->getMessage());
+        }
+
+        $defectTypesMap = [];
+        foreach (SandCastingStageExecutionService::STAGES as $stageKey) {
+            $defectTypesMap[$stageKey] = $this->queryService->getStageDefectTypes($stageKey)->map(fn ($dt) => [
+                'id' => $dt->id,
+                'name' => $dt->name,
+                'department' => $dt->department,
+            ])->values()->all();
+        }
+
+        return view('sand-casting.qc-defects.mobile', [
+            'stages' => SandCastingStageExecutionService::STAGES,
+            'stageLabels' => self::STAGE_LABELS,
+            'defectTypesMap' => $defectTypesMap,
+            'feedUrl' => route('sand-casting.qc-defects.mobile-feed'),
+            'lookupKtrBaseUrl' => url('/sand-casting/qc-defects/lookup-ktr'),
+            'saveDraftUrlTemplate' => route('sand-casting.qc-defects.mobile-save-draft', ['execution' => '__EXECUTION_ID__']),
+            'verifyUrlTemplate' => route('sand-casting.qc-defects.mobile-verify', ['execution' => '__EXECUTION_ID__']),
+        ]);
+    }
+
+    /**
+     * Lightweight near real-time polling endpoint for Mobile QC queue & summary.
+     */
+    public function mobileFeed(Request $request): JsonResponse
+    {
+        $user = auth()->user();
+
+        try {
+            $this->authorizationService->authorizeVerifyQc($user);
+        } catch (AuthorizationException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        }
+
+        $stage = $request->query('stage');
+        $search = $request->query('search');
+        $feed = $this->queryService->getQcMobileFeed(
+            stage: is_string($stage) ? $stage : null,
+            search: is_string($search) ? $search : null
+        );
+
+        return response()->json([
+            'success' => true,
+            'data' => $feed,
+        ]);
+    }
+
+    /**
+     * Lookup KTR by traveler_number for Mobile QC scanner.
+     */
+    public function lookupKtr(string $travelerNumber): JsonResponse
+    {
+        $user = auth()->user();
+
+        try {
+            $this->authorizationService->authorizeVerifyQc($user);
+        } catch (AuthorizationException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        }
+
+        $cleaned = strtoupper(urldecode(trim($travelerNumber)));
+        if ($cleaned === '') {
+            return response()->json(['success' => false, 'message' => 'Nomor KTR wajib diisi.'], 422);
+        }
+
+        $line = \App\Models\SandCastingCastingResultLine::with([
+            'castingResult',
+            'productionPlan',
+            'castingOrderLine.castingOrder',
+            'stageExecutions' => fn ($q) => $q->orderBy('executed_at', 'asc')->orderBy('id', 'asc')
+                ->with(['operator', 'defectEnteredBy', 'qcVerifiedBy', 'defects.defectType', 'defectLogs.user']),
+        ])->where('traveler_number', $cleaned)->first();
+
+        if (! $line) {
+            return response()->json(['success' => false, 'message' => "KTR '{$cleaned}' tidak ditemukan."], 404);
+        }
+
+        $executions = [];
+        foreach ($line->stageExecutions as $exec) {
+            if (! in_array($exec->status, [SandCastingStageExecution::STATUS_WAITING_QC, SandCastingStageExecution::STATUS_CONFIRMED], true)) {
+                continue;
+            }
+            $executions[] = $this->queryService->formatQcVerificationCard($exec);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'traveler_number' => $line->traveler_number,
+                'production_code' => $line->productionPlan?->code ?? $line->castingOrderLine?->code ?? '-',
+                'item_name' => $line->productionPlan?->item_name ?? $line->castingOrderLine?->item_name ?? '-',
+                'customer' => $line->productionPlan?->customer ?? $line->castingOrderLine?->customer ?? '-',
+                'heat_number' => $line->castingResult?->heat_number ?? '-',
+                'executions' => $executions,
+            ],
+        ]);
+    }
+
+    /**
+     * Save partial QC classification draft on mobile with expected_defect_qty & idempotency.
+     */
+    public function mobileSaveDraft(Request $request, SandCastingStageExecution $execution): JsonResponse
+    {
+        return $this->handleMobileQcSubmit($request, $execution, 'draft');
+    }
+
+    /**
+     * Confirm final QC classification on mobile with expected_defect_qty & idempotency.
+     */
+    public function mobileVerify(Request $request, SandCastingStageExecution $execution): JsonResponse
+    {
+        return $this->handleMobileQcSubmit($request, $execution, 'verify');
+    }
+
+    protected function handleMobileQcSubmit(Request $request, SandCastingStageExecution $execution, string $mode): JsonResponse
+    {
+        $user = auth()->user();
+
+        try {
+            $this->authorizationService->authorizeVerifyQc($user);
+
+            $rules = [
+                'expected_defect_qty' => 'nullable|integer|min:0',
+                'inspection_date' => 'nullable|date|before_or_equal:today',
+                'defects' => $mode === 'draft' ? 'required|array|min:1' : 'nullable|array',
+                'defects.*.defect_type_id' => 'required_with:defects|integer|exists:defect_types,id',
+                'defects.*.qty' => 'required_with:defects|integer|min:1',
+                'defects.*.notes' => 'nullable|string|max:255',
+                'notes' => 'nullable|string|max:500',
+                'idempotency_key' => 'nullable|string|max:64',
+            ];
+
+            $validated = $request->validate($rules, [
+                'defects.required' => 'Rincian jenis cacat wajib diisi untuk menyimpan draft.',
+                'defects.*.defect_type_id.required_with' => 'Jenis cacat wajib dipilih.',
+                'defects.*.defect_type_id.exists' => 'Jenis cacat tidak valid.',
+                'defects.*.qty.required_with' => 'Kuantitas cacat wajib diisi.',
+                'defects.*.qty.min' => 'Kuantitas cacat minimal 1 PCS.',
+            ]);
+
+            $idempotencyKey = $request->header('X-Idempotency-Key') ?? ($validated['idempotency_key'] ?? null);
+
+            $result = $this->executionService->submitMobileQcClassification(
+                executionOrId: $execution,
+                mode: $mode,
+                defects: $validated['defects'] ?? [],
+                expectedDefectQty: isset($validated['expected_defect_qty']) ? (int) $validated['expected_defect_qty'] : null,
+                qcUserId: (int) $user->id,
+                notes: $validated['notes'] ?? null,
+                inspectionDate: $validated['inspection_date'] ?? null,
+                idempotencyKey: $idempotencyKey
+            );
+
+            /** @var SandCastingStageExecution $updated */
+            $updated = $result['execution'];
+            $travelerNumber = $updated->castingResultLine?->traveler_number ?? 'KTR';
+            $draftQty = (int) $updated->defects->sum('qty');
+
+            $message = match ($result['action']) {
+                'IDEMPOTENT_REPLAY' => "Request duplikat terdeteksi. Data QC KTR {$travelerNumber} tetap aman ({$draftQty}/{$updated->defect_qty} PCS).",
+                'SAVED_DRAFT' => "Draft QC KTR {$travelerNumber} tersimpan ({$draftQty}/{$updated->defect_qty} PCS).",
+                default => "Klasifikasi QC KTR {$travelerNumber} berhasil dikonfirmasi ({$updated->defect_qty} PCS). Status: CONFIRMED.",
+            };
+
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'data' => [
+                    'execution_id' => $updated->id,
+                    'action' => $result['action'],
+                    'traveler_number' => $travelerNumber,
+                    'stage' => $updated->stage,
+                    'defect_qty' => (int) $updated->defect_qty,
+                    'draft_qty' => $draftQty,
+                    'status' => $updated->status,
+                    'qc_verified_at' => $updated->qc_verified_at?->format('Y-m-d H:i:s'),
+                    'defects' => $updated->defects->map(fn ($d) => [
+                        'id' => $d->id,
+                        'defect_type_id' => $d->defect_type_id,
+                        'defect_name' => $d->defectType?->name,
+                        'qty' => (int) $d->qty,
+                        'notes' => $d->notes,
+                    ])->values()->all(),
+                ],
+            ]);
+        } catch (AuthorizationException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validasi data gagal.',
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            if ($e->getCode() === 409) {
+                $fresh = SandCastingStageExecution::find($execution->id);
+
+                return response()->json([
+                    'success' => false,
+                    'conflict' => true,
+                    'latest_defect_qty' => $fresh ? (int) $fresh->defect_qty : null,
+                    'latest_status' => $fresh?->status,
+                    'message' => $e->getMessage(),
+                ], 409);
+            }
+
+            return response()->json(['success' => false, 'message' => 'Terjadi kesalahan sistem saat menyimpan klasifikasi QC.'], 500);
+        } catch (Throwable $e) {
+            return response()->json(['success' => false, 'message' => 'Terjadi kesalahan sistem saat menyimpan klasifikasi QC.'], 500);
+        }
+    }
 }

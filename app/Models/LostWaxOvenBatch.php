@@ -16,6 +16,9 @@ class LostWaxOvenBatch extends Model
     protected $fillable = [
         'batch_number',
         'status',
+        'current_revision_id',
+        'current_revision_number',
+        'draft_revision_id',
         'notes',
         'total_tanjek',
         'total_pcs',
@@ -37,6 +40,9 @@ class LostWaxOvenBatch extends Model
     ];
 
     protected $casts = [
+        'current_revision_id' => 'integer',
+        'current_revision_number' => 'integer',
+        'draft_revision_id' => 'integer',
         'total_tanjek' => 'integer',
         'total_pcs' => 'integer',
         'fitting_tanjek' => 'integer',
@@ -94,5 +100,35 @@ class LostWaxOvenBatch extends Model
     public function canceller(): BelongsTo
     {
         return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(LostWaxOvenBatchRevision::class, 'batch_id')->orderBy('revision_number');
+    }
+
+    public function currentRevision(): BelongsTo
+    {
+        return $this->belongsTo(LostWaxOvenBatchRevision::class, 'current_revision_id');
+    }
+
+    public function draftRevision(): BelongsTo
+    {
+        return $this->belongsTo(LostWaxOvenBatchRevision::class, 'draft_revision_id');
+    }
+
+    public function treeClaims(): HasMany
+    {
+        return $this->hasMany(LostWaxOvenBatchTreeClaim::class, 'batch_id')->orderBy('id');
+    }
+
+    public function outgoingTransfers(): HasMany
+    {
+        return $this->hasMany(LostWaxOvenBatchItemTransfer::class, 'source_batch_id')->orderBy('id');
+    }
+
+    public function incomingTransfers(): HasMany
+    {
+        return $this->hasMany(LostWaxOvenBatchItemTransfer::class, 'destination_batch_id')->orderBy('id');
     }
 }

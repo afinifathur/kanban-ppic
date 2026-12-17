@@ -10,6 +10,7 @@ class LostWaxOvenBatchReport extends Model
 {
     protected $fillable = [
         'batch_id',
+        'revision_id',
         'lcr_report_id',
         'active_lcr_report_id',
         'lcr_report_number_snapshot',
@@ -21,6 +22,7 @@ class LostWaxOvenBatchReport extends Model
 
     protected $casts = [
         'batch_id' => 'integer',
+        'revision_id' => 'integer',
         'lcr_report_id' => 'integer',
         'active_lcr_report_id' => 'integer',
         'process_date_snapshot' => 'date',
@@ -48,6 +50,11 @@ class LostWaxOvenBatchReport extends Model
     public function batch(): BelongsTo
     {
         return $this->belongsTo(LostWaxOvenBatch::class, 'batch_id');
+    }
+
+    public function revision(): BelongsTo
+    {
+        return $this->belongsTo(LostWaxOvenBatchRevision::class, 'revision_id');
     }
 
     public function lcrReport(): BelongsTo

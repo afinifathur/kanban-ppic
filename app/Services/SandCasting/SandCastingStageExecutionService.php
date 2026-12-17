@@ -1118,6 +1118,113 @@ class SandCastingStageExecutionService
     }
 
     /**
+     * Mobile QC classification submission (draft or verify) with optimistic concurrency & idempotency.
+     *
+     * @param  array<int, array<string, mixed>>  $defects
+     * @return array<string, mixed>
+     */
+    public function submitMobileQcClassification(
+        int|SandCastingStageExecution $executionOrId,
+        string $mode,
+        array $defects = [],
+        ?int $expectedDefectQty = null,
+        ?int $qcUserId = null,
+        ?string $notes = null,
+        ?string $inspectionDate = null,
+        ?string $idempotencyKey = null
+    ): array {
+        if (! in_array($mode, ['draft', 'verify'], true)) {
+            throw new InvalidArgumentException("Mode klasifikasi QC '{$mode}' tidak valid.");
+        }
+
+        $resolvedQcUserId = $qcUserId ?? auth()->id();
+        if (! $resolvedQcUserId) {
+            throw new InvalidArgumentException('QC User ID wajib diisi atau user harus terautentikasi.');
+        }
+
+        $trimmedKey = $idempotencyKey !== null && trim($idempotencyKey) !== '' ? trim($idempotencyKey) : null;
+        $normalizedDefects = array_values(array_map(fn ($d) => [
+            'defect_type_id' => (int) ($d['defect_type_id'] ?? 0),
+            'qty' => (int) ($d['qty'] ?? 0),
+            'notes' => isset($d['notes']) && trim((string) $d['notes']) !== '' ? trim((string) $d['notes']) : null,
+        ], $defects));
+        usort($normalizedDefects, fn ($a, $b) => $a['defect_type_id'] <=> $b['defect_type_id']);
+        $payloadHash = sha1(json_encode($normalizedDefects));
+
+        return DB::transaction(function () use (
+            $executionOrId,
+            $mode,
+            $defects,
+            $expectedDefectQty,
+            $resolvedQcUserId,
+            $notes,
+            $inspectionDate,
+            $trimmedKey,
+            $payloadHash
+        ) {
+            $executionId = $executionOrId instanceof SandCastingStageExecution ? $executionOrId->id : (int) $executionOrId;
+
+            $execution = SandCastingStageExecution::where('id', $executionId)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $execution) {
+                throw new InvalidArgumentException("Eksekusi dengan ID {$executionId} tidak ditemukan.");
+            }
+
+            $line = $execution->castingResultLine()->lockForUpdate()->first();
+            if (! $line) {
+                throw new InvalidArgumentException('KTR terkait eksekusi ini tidak ditemukan.');
+            }
+
+            if ($trimmedKey !== null) {
+                $cacheKey = 'qc_mobile_idem:'.sha1($trimmedKey);
+                $cached = \Illuminate\Support\Facades\Cache::get($cacheKey);
+                if (is_array($cached)) {
+                    if ((int) ($cached['execution_id'] ?? 0) !== (int) $execution->id) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan pada eksekusi KTR lain.");
+                    }
+                    if (($cached['mode'] ?? '') !== $mode || ($cached['payload_hash'] ?? '') !== $payloadHash) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan dengan data klasifikasi berbeda.");
+                    }
+
+                    $execution->load(['castingResultLine', 'operator', 'defectEnteredBy', 'qcVerifiedBy', 'defects.defectType']);
+
+                    return [
+                        'execution' => $execution,
+                        'action' => 'IDEMPOTENT_REPLAY',
+                    ];
+                }
+            }
+
+            $actualDefectQty = (int) $execution->defect_qty;
+            if ($expectedDefectQty !== null && $actualDefectQty !== $expectedDefectQty) {
+                throw new \RuntimeException(
+                    "Kuantitas defect PPIC pada KTR {$line->traveler_number} ({$execution->stage}) telah berubah dari {$expectedDefectQty} menjadi {$actualDefectQty} PCS. Sinkronkan ulang data sebelum menyimpan.",
+                    409
+                );
+            }
+
+            $updated = $mode === 'draft'
+                ? $this->saveQcBreakdownDraft($execution, $defects, $resolvedQcUserId, $notes, $inspectionDate)
+                : $this->verifyQcBreakdown($execution, $defects, $resolvedQcUserId, $notes, $inspectionDate);
+
+            if ($trimmedKey !== null) {
+                \Illuminate\Support\Facades\Cache::put('qc_mobile_idem:'.sha1($trimmedKey), [
+                    'execution_id' => (int) $updated->id,
+                    'mode' => $mode,
+                    'payload_hash' => $payloadHash,
+                ], now()->addHours(24));
+            }
+
+            return [
+                'execution' => $updated,
+                'action' => $mode === 'draft' ? 'SAVED_DRAFT' : 'VERIFIED',
+            ];
+        });
+    }
+
+    /**
      * Backward-compatible execute method (used by legacy scanner tests/pilot until UI refactor).
      * Automates: markPhysicalDone -> recordDefectQty -> verifyQcBreakdown (zero or mock breakdown).
      */
