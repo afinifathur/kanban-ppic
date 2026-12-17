@@ -167,6 +167,8 @@ class MobileQcDefectVerificationTest extends TestCase
         $this->assertSame(1, $feed['summary']['waiting_qc_count']);
         $this->assertSame(5, $feed['summary']['waiting_qc_defect_pcs']);
         $this->assertSame($line->traveler_number, $feed['queue'][0]['traveler_number']);
+        $this->assertSame($exec->id, $feed['queue'][0]['id']);
+        $this->assertSame($exec->id, $feed['queue'][0]['execution_id']);
 
         // 3. Partial draft (2/5 PCS) keeps WAITING_QC
         $this->actingAs($this->qcUser)
@@ -326,6 +328,10 @@ class MobileQcDefectVerificationTest extends TestCase
             ->json('data');
 
         $this->assertCount(2, $lookupA['executions']);
+        $this->assertSame($execNettoA->id, $lookupA['executions'][0]['id']);
+        $this->assertSame($execNettoA->id, $lookupA['executions'][0]['execution_id']);
+        $this->assertSame($execOdA->id, $lookupA['executions'][1]['id']);
+        $this->assertSame($execOdA->id, $lookupA['executions'][1]['execution_id']);
 
         // Confirm only OD on KTR A; Netto on KTR A & Netto on KTR B stay WAITING_QC
         $this->actingAs($this->qcUser)
@@ -365,5 +371,28 @@ class MobileQcDefectVerificationTest extends TestCase
 
         // PPIC still retains mobile PPIC defect page access
         $this->actingAs($this->ppicUser)->get(route('sand-casting.defects.mobile'))->assertOk();
+    }
+
+    public function test_invalid_execution_id_is_rejected_and_mobile_ui_has_id_guard(): void
+    {
+        foreach (['undefined', '0', '999999999'] as $badId) {
+            $this->actingAs($this->qcUser)
+                ->postJson("/sand-casting/qc-defects/{$badId}/mobile-save-draft", [
+                    'defects' => [['defect_type_id' => $this->keropos->id, 'qty' => 1]],
+                ])
+                ->assertNotFound();
+
+            $this->actingAs($this->qcUser)
+                ->postJson("/sand-casting/qc-defects/{$badId}/mobile-verify", [
+                    'defects' => [['defect_type_id' => $this->keropos->id, 'qty' => 1]],
+                ])
+                ->assertNotFound();
+        }
+
+        $this->actingAs($this->qcUser)
+            ->get(route('sand-casting.qc-defects.mobile'))
+            ->assertOk()
+            ->assertSee('function getExecId(item)', false)
+            ->assertSee('if (!execId)', false);
     }
 }

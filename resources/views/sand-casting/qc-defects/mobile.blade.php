@@ -220,6 +220,11 @@
             return 'qc-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
         }
 
+        function getExecId(item) {
+            const id = Number(item?.execution_id ?? item?.id ?? 0);
+            return Number.isInteger(id) && id > 0 ? id : 0;
+        }
+
         function escHtml(str) {
             return String(str ?? '').replace(/[&<>"']/g, s => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s]));
         }
@@ -261,9 +266,10 @@
         }
 
         function checkActiveItemSync(nextData) {
-            if (!activeExec) return;
+            const activeId = getExecId(activeExec);
+            if (!activeId) return;
             const found = [...(nextData.queue || []), ...(nextData.history || [])]
-                .find(item => Number(item.execution_id) === Number(activeExec.execution_id));
+                .find(item => getExecId(item) === activeId);
 
             if (found && Number(found.defect_qty) !== Number(expectedDefectQty)) {
                 hasOutOfSyncConflict = true;
@@ -313,7 +319,7 @@
                             <div class="text-xs font-semibold text-slate-700 truncate">${escHtml(item.production_code)} · ${escHtml(item.item_name)}</div>
                             <div class="text-[11px] text-slate-500">Heat: <span class="font-mono font-bold">${escHtml(item.heat_number)}</span> · PPIC: ${escHtml(item.defect_entered_human || '-')}</div>
                         </div>
-                        <button type="button" onclick='openClassifyById(${Number(item.execution_id)}, "queue")'
+                        <button type="button" onclick='openClassifyById(${getExecId(item)}, "queue")'
                             class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shrink-0">
                             ${item.defect_qty} PCS
                         </button>
@@ -334,7 +340,7 @@
                             <div class="text-xs text-slate-700 truncate">${escHtml(item.production_code)} · ${escHtml(item.item_name)}</div>
                             <div class="text-[11px] text-slate-500">QC: ${escHtml(item.qc_verified_by_name || '-')} · ${escHtml(item.qc_verified_at || '-')}</div>
                         </div>
-                        <button type="button" onclick='openClassifyById(${Number(item.execution_id)}, "history")'
+                        <button type="button" onclick='openClassifyById(${getExecId(item)}, "history")'
                             class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold shrink-0">
                             ${item.defect_qty} PCS
                         </button>
@@ -343,8 +349,10 @@
         }
 
         function openClassifyById(execId, source) {
+            const targetId = Number(execId);
+            if (!Number.isInteger(targetId) || targetId <= 0) return;
             const list = source === 'history' ? (feedData.history || []) : (feedData.queue || []);
-            const item = list.find(x => Number(x.execution_id) === Number(execId));
+            const item = list.find(x => getExecId(x) === targetId);
             if (item) openClassifyForm(item);
         }
 
@@ -468,7 +476,13 @@
                 return;
             }
 
-            const url = (mode === 'draft' ? SAVE_DRAFT_TEMPLATE : VERIFY_TEMPLATE).replace('__EXECUTION_ID__', activeExec.execution_id);
+            const execId = getExecId(activeExec);
+            if (!execId) {
+                showFormFeedback('ID eksekusi QC tidak valid. Muat ulang data antrean terlebih dahulu.', false);
+                return;
+            }
+
+            const url = (mode === 'draft' ? SAVE_DRAFT_TEMPLATE : VERIFY_TEMPLATE).replace('__EXECUTION_ID__', execId);
 
             try {
                 const res = await fetch(url, {

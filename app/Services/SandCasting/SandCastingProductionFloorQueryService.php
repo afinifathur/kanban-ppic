@@ -1680,6 +1680,7 @@ class SandCastingProductionFloorQueryService
 
         return [
             'id' => $exec->id,
+            'execution_id' => $exec->id,
             'sand_casting_casting_result_line_id' => $exec->sand_casting_casting_result_line_id,
             'traveler_number' => $line->traveler_number,
             'heat_number' => $line->castingResult?->heat_number,
