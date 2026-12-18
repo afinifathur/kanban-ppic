@@ -46,7 +46,7 @@ class LcrOvenReadinessService
         $reports = LostWaxLayerControlReport::with([
             'items.tree.defects',
             'items.tree.activeHistoricalCutoffTree',
-            'items.tree.workOrder',
+            'items.tree.workOrder.itemReference',
             'items.tree.printOrderLine.productionPlan',
             'items.tree.allocations.printOrderLine.productionPlan',
             'items.tree.scanEvents' => function ($q) {
@@ -135,9 +135,11 @@ class LcrOvenReadinessService
             if (! $tree) {
                 $statusCounts[self::STATUS_EXCEPTION]++;
                 $reason = 'Data pohon tidak ditemukan.';
+                $itemName = $this->resolveDisplayItemName($lcrItem);
                 $blockingItems[] = [
                     'tree_id' => (int) $lcrItem->lost_wax_tree_id,
                     'barcode' => $lcrItem->barcode,
+                    'item_name' => $itemName,
                     'current_stage' => 'missing',
                     'status' => self::STATUS_EXCEPTION,
                     'reason' => $reason,
@@ -148,7 +150,7 @@ class LcrOvenReadinessService
                     'status' => self::STATUS_EXCEPTION,
                     'reason' => $reason,
                     'production_code' => $lcrItem->production_code_snapshot ?? '-',
-                    'item_name' => $lcrItem->item_name_snapshot ?? '-',
+                    'item_name' => $itemName,
                     'aisi' => $lcrItem->aisi_snapshot ?? '-',
                     'size' => $lcrItem->size_snapshot ?? '-',
                     'usable_qty' => 0,
@@ -182,7 +184,7 @@ class LcrOvenReadinessService
                     'status' => self::STATUS_EXCEPTION,
                     'reason' => $exReason,
                     'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
-                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'item_name' => $this->resolveDisplayItemName($lcrItem, $tree),
                     'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
                     'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
                     'usable_qty' => $usableQty,
@@ -217,9 +219,11 @@ class LcrOvenReadinessService
                     default => 'Sudah memiliki riwayat oven berhasil.',
                 };
 
+                $itemName = $this->resolveDisplayItemName($lcrItem, $tree);
                 $blockingItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
+                    'item_name' => $itemName,
                     'current_stage' => $tree->current_stage ?? 'oven',
                     'status' => self::STATUS_PAST_OVEN,
                     'reason' => $reason,
@@ -230,7 +234,7 @@ class LcrOvenReadinessService
                     'status' => self::STATUS_PAST_OVEN,
                     'reason' => $reason,
                     'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
-                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'item_name' => $itemName,
                     'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
                     'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
                     'usable_qty' => $usableQty,
@@ -248,9 +252,11 @@ class LcrOvenReadinessService
                 $statusCounts[self::STATUS_CLAIMED]++;
                 $claimedBatchNum = $treeClaim->batch?->batch_number ?? ('ID '.$treeClaim->batch_id);
                 $reason = "Sudah masuk dokumen RFO aktif ({$claimedBatchNum}).";
+                $itemName = $this->resolveDisplayItemName($lcrItem, $tree);
                 $blockingItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
+                    'item_name' => $itemName,
                     'current_stage' => $tree->current_stage ?? '-',
                     'status' => self::STATUS_CLAIMED,
                     'reason' => $reason,
@@ -261,7 +267,7 @@ class LcrOvenReadinessService
                     'status' => self::STATUS_CLAIMED,
                     'reason' => $reason,
                     'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
-                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'item_name' => $itemName,
                     'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
                     'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
                     'usable_qty' => $usableQty,
@@ -286,9 +292,11 @@ class LcrOvenReadinessService
                 $reason = $requiresLayer7
                     ? 'Belum mencapai Layer 7 (tahap saat ini: '.($tree->current_stage ?? '-').').'
                     : 'Belum mencapai Layer 6 (tahap saat ini: '.($tree->current_stage ?? '-').').';
+                $itemName = $this->resolveDisplayItemName($lcrItem, $tree);
                 $blockingItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
+                    'item_name' => $itemName,
                     'current_stage' => $tree->current_stage ?? 'sebelum_scan',
                     'status' => self::STATUS_WAITING_COATING,
                     'reason' => $reason,
@@ -299,7 +307,7 @@ class LcrOvenReadinessService
                     'status' => self::STATUS_WAITING_COATING,
                     'reason' => $reason,
                     'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
-                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'item_name' => $itemName,
                     'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
                     'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
                     'usable_qty' => $usableQty,
@@ -325,9 +333,11 @@ class LcrOvenReadinessService
             if (! $finalStageEvent) {
                 $statusCounts[self::STATUS_WAITING_COATING]++;
                 $reason = "Scan {$finalStage} yang valid tidak ditemukan atau sudah di-void.";
+                $itemName = $this->resolveDisplayItemName($lcrItem, $tree);
                 $blockingItems[] = [
                     'tree_id' => (int) $tree->id,
                     'barcode' => $tree->barcode,
+                    'item_name' => $itemName,
                     'current_stage' => $tree->current_stage,
                     'status' => self::STATUS_WAITING_COATING,
                     'reason' => $reason,
@@ -338,7 +348,7 @@ class LcrOvenReadinessService
                     'status' => self::STATUS_WAITING_COATING,
                     'reason' => $reason,
                     'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
-                    'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                    'item_name' => $itemName,
                     'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
                     'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
                     'usable_qty' => $usableQty,
@@ -389,7 +399,7 @@ class LcrOvenReadinessService
                 'status' => self::STATUS_ELIGIBLE,
                 'reason' => 'Siap masuk RFO.',
                 'production_code' => $lcrItem->production_code_snapshot ?? $tree->getSourceCode() ?? '-',
-                'item_name' => $lcrItem->item_name_snapshot ?? $tree->getSourceProduct() ?? '-',
+                'item_name' => $this->resolveDisplayItemName($lcrItem, $tree),
                 'aisi' => $lcrItem->aisi_snapshot ?? $tree->getSourceAisi() ?? '-',
                 'size' => $lcrItem->size_snapshot ?? $tree->getSourceSize() ?? '-',
                 'usable_qty' => $usableQty,
@@ -599,5 +609,22 @@ class LcrOvenReadinessService
         }
 
         throw new InvalidArgumentException("Kategori produk untuk barcode [{$tree->barcode}] tidak dapat diklasifikasikan.");
+    }
+
+    private function resolveDisplayItemName(\App\Models\LostWaxLayerControlReportItem $lcrItem, ?LostWaxTree $tree = null): string
+    {
+        $snapshot = trim((string) ($lcrItem->item_name_snapshot ?? ''));
+        if ($snapshot !== '' && $snapshot !== '-') {
+            return $snapshot;
+        }
+
+        if ($tree) {
+            $fromTree = trim((string) ($tree->getSourceProduct() ?? ''));
+            if ($fromTree !== '' && $fromTree !== '-') {
+                return $fromTree;
+            }
+        }
+
+        return 'Nama item tidak tersedia';
     }
 }

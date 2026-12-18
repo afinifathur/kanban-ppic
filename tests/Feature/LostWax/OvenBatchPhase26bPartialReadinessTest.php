@@ -351,4 +351,42 @@ class OvenBatchPhase26bPartialReadinessTest extends TestCase
         $this->assertSame(1, LostWaxOvenBatchTreeClaim::where('batch_id', $batchNew->id)->where('lost_wax_tree_id', $tElig->id)->where('claim_status', 'ACTIVE')->count());
         $this->assertSame(2, LostWaxOvenBatchTreeClaim::where('lost_wax_tree_id', $tElig->id)->count());
     }
+
+    public function test_pilih_barcode_and_blocking_table_display_item_names_and_fallback(): void
+    {
+        $lcrReady = $this->makeLcr(30);
+        $treeA = $this->addTreeToLcr($lcrReady, 'layer_6', true, false, 'generated', false, 36);
+        $treeB = $this->addTreeToLcr($lcrReady, 'layer_5', true, false, 'generated', false, 24);
+
+        // Give distinct item_name_snapshot values vs missing fallback
+        $lcrReady->items()->where('lost_wax_tree_id', $treeA->id)->update(['item_name_snapshot' => 'Flange SS304 PN16 DN100']);
+        $lcrReady->items()->where('lost_wax_tree_id', $treeB->id)->update(['item_name_snapshot' => 'Elbow 90 2 Inch 316']);
+
+        $lcrNotReady = $this->makeLcr(31);
+        $treeBlocker = $this->addTreeToLcr($lcrNotReady, 'layer_5', true, false, 'generated', false, 18);
+        $treeNoName = $this->addTreeToLcr($lcrNotReady, 'layer_4', true, false, 'generated', false, 12);
+        $lcrNotReady->items()->where('lost_wax_tree_id', $treeBlocker->id)->update(['item_name_snapshot' => 'Tee Equal 1-1/2 Inch']);
+        $lcrNotReady->items()->where('lost_wax_tree_id', $treeNoName->id)->update(['item_name_snapshot' => '-']);
+        $treeNoName->printOrderLine()->update(['item_name' => '']);
+
+        \Illuminate\Support\Facades\DB::flushQueryLog();
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+
+        $res = $this->actingAs($this->user)->get(route('lost-wax.oven-batches.index'));
+        $queryCount = count(\Illuminate\Support\Facades\DB::getQueryLog());
+        \Illuminate\Support\Facades\DB::disableQueryLog();
+
+        $res->assertOk();
+        // Pilih Barcode displays item names
+        $res->assertSee('Flange SS304 PN16 DN100');
+        $res->assertSee('Elbow 90 2 Inch 316');
+        // Daftar Barcode Penghambat displays Nama Item column + values + fallback
+        $res->assertSee('<th class="px-3 py-2 text-left">Nama Item</th>', false);
+        $res->assertSee('Tee Equal 1-1/2 Inch');
+        $res->assertSee('Nama item tidak tersedia');
+        // Partial checkbox still works
+        $res->assertSee('name="tree_ids[]" value="'.$treeA->id.'"', false);
+        // Bounded query count (no N+1)
+        $this->assertLessThan(25, $queryCount);
+    }
 }

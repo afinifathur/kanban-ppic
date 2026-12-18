@@ -220,6 +220,7 @@
                                                             @endif
                                                             <div class="min-w-0 flex-1">
                                                                 <div class="font-mono font-bold text-slate-900">{{ $bItem['barcode'] }}</div>
+                                                                <div class="text-slate-800 font-semibold leading-snug break-words">{{ $bItem['item_name'] ?: 'Nama item tidak tersedia' }}</div>
                                                                 <div class="text-slate-600 truncate">{{ $bItem['production_code'] }} &bull; {{ $bItem['usable_qty'] }} PCS</div>
                                                                 <div class="text-[10px] {{ $isElig ? 'text-emerald-700' : 'text-rose-700' }}">{{ $bItem['status'] }}: {{ $bItem['reason'] }}</div>
                                                             </div>
@@ -306,6 +307,7 @@
                                                 <thead class="bg-slate-50 text-slate-600 uppercase font-bold">
                                                     <tr>
                                                         <th class="px-3 py-2 text-left">Barcode</th>
+                                                        <th class="px-3 py-2 text-left">Nama Item</th>
                                                         <th class="px-3 py-2 text-left">Stage Terakhir</th>
                                                         <th class="px-3 py-2 text-left">Alasan Belum Siap</th>
                                                     </tr>
@@ -314,6 +316,7 @@
                                                     @foreach($eval['blocking_items'] as $blocker)
                                                         <tr>
                                                             <td class="px-3 py-2 font-mono font-bold text-slate-900">{{ $blocker['barcode'] }}</td>
+                                                            <td class="px-3 py-2 text-slate-800 font-medium">{{ $blocker['item_name'] ?? 'Nama item tidak tersedia' }}</td>
                                                             <td class="px-3 py-2 font-mono text-slate-700">{{ $blocker['current_stage'] ?? '-' }}</td>
                                                             <td class="px-3 py-2 text-slate-600">{{ $blocker['reason'] }}</td>
                                                         </tr>
