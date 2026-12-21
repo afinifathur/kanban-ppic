@@ -153,6 +153,12 @@
             padding: 2px 3px;
         }
 
+        .qty-produksi-filled {
+            background-color: #D6D6D6 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
         @if($isExpandedPrint)
         @media print {
             @page {
@@ -332,7 +338,8 @@
                                             <span class="text-[6pt] text-rose-700 font-bold">BERAT TIDAK VALID</span>
                                         @endif
                                     </td>
-                                    <td class="border border-black text-center font-bold">{{ number_format($row['qty_display']) }}</td>
+                                    @php $hasQtyValue = $row['qty_display'] !== null && $row['qty_display'] !== '' && is_numeric($row['qty_display']); @endphp
+                                    <td class="border border-black text-center font-bold {{ $hasQtyValue ? 'qty-produksi-filled' : '' }}">{{ $hasQtyValue ? number_format($row['qty_display']) : '' }}</td>
                                     <td class="border border-black text-right font-mono">{{ $row['line_total_weight'] !== null ? number_format(round($row['line_total_weight'], 2), 2) : '-' }}</td>
                                     <td class="border border-black text-right font-mono">
                                         @if($row['line_bruto'] !== null)
@@ -632,7 +639,8 @@
                                                 <span class="text-[6pt] text-rose-700 font-bold">BERAT TIDAK VALID</span>
                                             @endif
                                         </td>
-                                        <td class="border border-black text-center font-bold">{{ number_format($row['qty_display']) }}</td>
+                                        @php $hasQtyValue = $row['qty_display'] !== null && $row['qty_display'] !== '' && is_numeric($row['qty_display']); @endphp
+                                        <td class="border border-black text-center font-bold {{ $hasQtyValue ? 'qty-produksi-filled' : '' }}">{{ $hasQtyValue ? number_format($row['qty_display']) : '' }}</td>
                                         <td class="border border-black text-right font-mono">{{ $row['line_total_weight'] !== null ? number_format(round($row['line_total_weight'], 2), 2) : '-' }}</td>
                                         <td class="border border-black text-right font-mono">
                                             @if($row['line_bruto'] !== null)

@@ -330,6 +330,8 @@ class PrintOrderWeightCalculatorV1Test extends TestCase
             ->assertSee('Supervisor (SPV)')
             ->assertSee('Admin PPIC')
             ->assertSee('FORM SETTING MESIN CETAK');
+
+        $this->assertSame(3, substr_count($res->getContent(), 'qty-produksi-filled">'));
     }
 
     public function test_print_form_handles_unknown_and_invalid_weights_safely(): void
