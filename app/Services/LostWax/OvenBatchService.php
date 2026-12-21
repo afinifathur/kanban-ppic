@@ -9,8 +9,10 @@ use App\Models\LostWaxOvenBatchItem;
 use App\Models\LostWaxOvenBatchReport;
 use App\Models\LostWaxOvenBatchRevision;
 use App\Models\LostWaxOvenBatchTreeClaim;
+use App\Models\LostWaxPrintOrderLine;
 use App\Models\LostWaxScanEvent;
 use App\Models\LostWaxTree;
+use App\Models\ProductionPlan;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
@@ -896,5 +898,156 @@ class OvenBatchService
             || $driverCode === 19
             || str_contains($message, 'duplicate entry')
             || str_contains($message, 'unique constraint failed');
+    }
+
+    /**
+     * Build category weight summary (Finished & Bruto) for Oven Batch print,
+     * aligned with the existing summary categories and Lost Wax Weight Calculator V1.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildPrintWeightSummary(LostWaxOvenBatch $batch): array
+    {
+        $batch->loadMissing(['items.tree.printOrderLine.productionPlan']);
+
+        $v1BrutoFactors = [
+            'FLANGE_STAINLESS' => 1.20,
+            'FLANGE_BESI' => 1.20,
+            'FITTING_STAINLESS' => 1.45,
+        ];
+
+        $categoryDefs = [
+            LostWaxOvenBatchItem::CATEGORY_FITTING => 'FITTING',
+            LostWaxOvenBatchItem::CATEGORY_FLANGE_STAINLESS => 'FL SS',
+            LostWaxOvenBatchItem::CATEGORY_FLANGE_BESI => 'FL BESI',
+        ];
+
+        $planIds = $batch->items->pluck('production_plan_id')->filter()->unique()->values()->all();
+        $lineIds = $batch->items->pluck('print_order_line_id')->filter()->unique()->values()->all();
+
+        $plansById = ! empty($planIds)
+            ? ProductionPlan::whereIn('id', $planIds)->get()->keyBy('id')
+            : collect();
+
+        $linesById = ! empty($lineIds)
+            ? LostWaxPrintOrderLine::with('productionPlan')
+                ->whereIn('id', $lineIds)
+                ->get()
+                ->keyBy('id')
+            : collect();
+
+        $buckets = [];
+        foreach ($categoryDefs as $catKey => $label) {
+            $buckets[$catKey] = [
+                'key' => $catKey,
+                'label' => $label,
+                'item_count' => 0,
+                'valid_item_count' => 0,
+                'tanjek' => 0,
+                'pcs' => 0,
+                'total_berat_jadi' => 0.0,
+                'total_bruto' => 0.0,
+            ];
+        }
+
+        $unknownCount = 0;
+        $missingWeightCount = 0;
+        $invalidWeightCount = 0;
+        $problematicCount = 0;
+
+        foreach ($batch->items as $item) {
+            $catKey = (string) ($item->category ?? LostWaxOvenBatchItem::CATEGORY_FITTING);
+            if (! isset($buckets[$catKey])) {
+                $catKey = LostWaxOvenBatchItem::CATEGORY_FITTING;
+            }
+
+            $tanjek = (int) $item->tanjek_count;
+            $pcs = max(0, (int) $item->total_pcs);
+
+            $buckets[$catKey]['item_count']++;
+            $buckets[$catKey]['tanjek'] += $tanjek;
+            $buckets[$catKey]['pcs'] += $pcs;
+
+            $plan = $item->production_plan_id ? $plansById->get($item->production_plan_id) : null;
+            if (! $plan && $item->print_order_line_id) {
+                $plan = $linesById->get($item->print_order_line_id)?->productionPlan;
+            }
+            if (! $plan) {
+                $plan = $item->tree?->printOrderLine?->productionPlan;
+            }
+
+            $rawScope = strtoupper(trim((string) ($plan?->product_scope ?? '')));
+            $scopeKey = isset($v1BrutoFactors[$rawScope]) ? $rawScope : 'UNKNOWN';
+
+            $rawWeight = $plan?->weight;
+            $hasWeight = $rawWeight !== null && $rawWeight !== '';
+            $unitWeight = $hasWeight ? (float) $rawWeight : null;
+            $weightValid = $hasWeight && $unitWeight > 0;
+
+            if ($scopeKey === 'UNKNOWN') {
+                $unknownCount++;
+            }
+            if (! $hasWeight) {
+                $missingWeightCount++;
+            } elseif (! $weightValid) {
+                $invalidWeightCount++;
+            }
+
+            if ($scopeKey !== 'UNKNOWN' && $weightValid) {
+                $beratJadi = $pcs * $unitWeight;
+                $bruto = $beratJadi * $v1BrutoFactors[$scopeKey];
+
+                $buckets[$catKey]['total_berat_jadi'] += $beratJadi;
+                $buckets[$catKey]['total_bruto'] += $bruto;
+                $buckets[$catKey]['valid_item_count']++;
+            } else {
+                $problematicCount++;
+            }
+        }
+
+        $rows = [];
+        $totalTanjek = 0;
+        $totalPcs = 0;
+        $totalBeratJadi = 0.0;
+        $totalBruto = 0.0;
+
+        foreach ($buckets as $bucket) {
+            if ($bucket['item_count'] === 0) {
+                continue;
+            }
+
+            $rows[] = $bucket;
+            $totalTanjek += $bucket['tanjek'];
+            $totalPcs += $bucket['pcs'];
+            $totalBeratJadi += $bucket['total_berat_jadi'];
+            $totalBruto += $bucket['total_bruto'];
+        }
+
+        $reasons = [];
+        if ($unknownCount > 0) {
+            $reasons[] = "{$unknownCount} UNKNOWN";
+        }
+        if ($missingWeightCount > 0) {
+            $reasons[] = "{$missingWeightCount} BERAT TIDAK TERSEDIA";
+        }
+        if ($invalidWeightCount > 0) {
+            $reasons[] = "{$invalidWeightCount} BERAT TIDAK VALID";
+        }
+
+        return [
+            'rows' => $rows,
+            'totals' => [
+                'total_tanjek' => $totalTanjek,
+                'total_pcs' => $totalPcs,
+                'total_berat_jadi' => $totalBeratJadi,
+                'total_bruto' => $totalBruto,
+            ],
+            'is_incomplete' => $problematicCount > 0,
+            'problematic_count' => $problematicCount,
+            'unknown_count' => $unknownCount,
+            'missing_weight_count' => $missingWeightCount,
+            'invalid_weight_count' => $invalidWeightCount,
+            'incomplete_reasons' => $reasons,
+        ];
     }
 }

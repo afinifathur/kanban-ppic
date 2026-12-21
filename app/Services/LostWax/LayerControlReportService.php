@@ -7,8 +7,10 @@ use App\Models\LostWaxLayerControlReport;
 use App\Models\LostWaxLayerControlReportItem;
 use App\Models\LostWaxLayerControlReportLayer;
 use App\Models\LostWaxLayerControlReportRevision;
+use App\Models\LostWaxPrintOrderLine;
 use App\Models\LostWaxScanEvent;
 use App\Models\LostWaxTree;
+use App\Models\ProductionPlan;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -1451,5 +1453,289 @@ class LayerControlReportService
             'isi_display' => rtrim(rtrim(number_format($quotient, 2, '.', ''), '0'), '.'),
             'is_exact_division' => false,
         ];
+    }
+
+    /**
+     * Build LCR Product Composition & Weight Summary V1 for the printable LCR sheet.
+     * Uses ProductionPlan.product_scope & ProductionPlan.weight with Lost Wax V1 factors.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildProductCompositionWeightSummary(LostWaxLayerControlReport $report): array
+    {
+        if (! $report->relationLoaded('items')) {
+            $report->load('items');
+        }
+
+        $report->items->loadMissing([
+            'tree.allocations.printOrderLine.productionPlan',
+            'tree.printOrderLine.productionPlan',
+        ]);
+
+        $scopeConfig = [
+            'FLANGE_STAINLESS' => ['label' => 'Flange SS', 'bruto' => 1.20, 'netto' => 1.10],
+            'FLANGE_BESI' => ['label' => 'Flange Besi', 'bruto' => 1.20, 'netto' => 1.10],
+            'FITTING_STAINLESS' => ['label' => 'Fitting SS', 'bruto' => 1.45, 'netto' => 1.10],
+        ];
+
+        $planIds = [];
+        $lineIds = [];
+        foreach ($report->items as $item) {
+            $allocs = is_array($item->allocations_snapshot) ? $item->allocations_snapshot : [];
+            foreach ($allocs as $alloc) {
+                if (! empty($alloc['production_plan_id'])) {
+                    $planIds[] = (int) $alloc['production_plan_id'];
+                }
+                if (! empty($alloc['print_order_line_id'])) {
+                    $lineIds[] = (int) $alloc['print_order_line_id'];
+                }
+            }
+        }
+
+        $plansById = ! empty($planIds)
+            ? ProductionPlan::whereIn('id', array_values(array_unique($planIds)))->get()->keyBy('id')
+            : collect();
+
+        $linesById = ! empty($lineIds)
+            ? LostWaxPrintOrderLine::with('productionPlan')
+                ->whereIn('id', array_values(array_unique($lineIds)))
+                ->get()
+                ->keyBy('id')
+            : collect();
+
+        $buckets = [];
+        foreach ($scopeConfig as $scopeKey => $cfg) {
+            $buckets[$scopeKey] = [
+                'scope' => $scopeKey,
+                'label' => $cfg['label'],
+                'total_pcs' => 0,
+                'total_berat_jadi' => 0.0,
+                'total_bruto' => 0.0,
+                'total_netto' => 0.0,
+                'valid_unit_count' => 0,
+            ];
+        }
+
+        $unknownCount = 0;
+        $missingWeightCount = 0;
+        $invalidWeightCount = 0;
+        $problematicItemCount = 0;
+
+        foreach ($report->items as $item) {
+            $units = $this->resolveLcrItemWeightUnits($item, $plansById, $linesById);
+            $itemHasProblem = false;
+
+            foreach ($units as $unit) {
+                $plan = $unit['plan'];
+                $pcs = (int) $unit['pcs'];
+
+                $rawScope = strtoupper(trim((string) ($plan?->product_scope ?? '')));
+                $scopeKey = isset($scopeConfig[$rawScope]) ? $rawScope : 'UNKNOWN';
+
+                $rawWeight = $plan?->weight;
+                $hasWeight = $rawWeight !== null && $rawWeight !== '';
+                $unitWeight = $hasWeight ? (float) $rawWeight : null;
+                $weightValid = $hasWeight && $unitWeight > 0;
+
+                if ($scopeKey === 'UNKNOWN') {
+                    $unknownCount++;
+                }
+                if (! $hasWeight) {
+                    $missingWeightCount++;
+                } elseif (! $weightValid) {
+                    $invalidWeightCount++;
+                }
+
+                if ($scopeKey !== 'UNKNOWN' && $weightValid) {
+                    $beratJadi = $pcs * $unitWeight;
+                    $bruto = $beratJadi * $scopeConfig[$scopeKey]['bruto'];
+                    $netto = $beratJadi * $scopeConfig[$scopeKey]['netto'];
+
+                    $buckets[$scopeKey]['total_pcs'] += $pcs;
+                    $buckets[$scopeKey]['total_berat_jadi'] += $beratJadi;
+                    $buckets[$scopeKey]['total_bruto'] += $bruto;
+                    $buckets[$scopeKey]['total_netto'] += $netto;
+                    $buckets[$scopeKey]['valid_unit_count']++;
+                } else {
+                    $itemHasProblem = true;
+                }
+            }
+
+            if ($itemHasProblem) {
+                $problematicItemCount++;
+            }
+        }
+
+        $rows = [];
+        $totalPcs = 0;
+        $totalBeratJadi = 0.0;
+        $totalBruto = 0.0;
+        $totalNetto = 0.0;
+
+        foreach ($buckets as $bucket) {
+            if ($bucket['valid_unit_count'] === 0) {
+                continue;
+            }
+
+            $rows[] = [
+                'scope' => $bucket['scope'],
+                'label' => $bucket['label'],
+                'total_pcs' => $bucket['total_pcs'],
+                'total_berat_jadi' => $bucket['total_berat_jadi'],
+                'total_bruto' => $bucket['total_bruto'],
+                'total_netto' => $bucket['total_netto'],
+            ];
+
+            $totalPcs += $bucket['total_pcs'];
+            $totalBeratJadi += $bucket['total_berat_jadi'];
+            $totalBruto += $bucket['total_bruto'];
+            $totalNetto += $bucket['total_netto'];
+        }
+
+        $roundedBruto = round($totalBruto, 4);
+        $minTuangan = $roundedBruto > 0 ? (int) ceil($roundedBruto / 200) : 0;
+        $maxTuangan = $roundedBruto > 0 ? (int) ceil($roundedBruto / 180) : 0;
+        $tuanganRange = $roundedBruto > 0
+            ? ($minTuangan === $maxTuangan ? "{$minTuangan} tuangan" : "{$minTuangan}–{$maxTuangan} tuangan")
+            : '-';
+
+        $reasons = [];
+        if ($unknownCount > 0) {
+            $reasons[] = "{$unknownCount} UNKNOWN";
+        }
+        if ($missingWeightCount > 0) {
+            $reasons[] = "{$missingWeightCount} BERAT TIDAK TERSEDIA";
+        }
+        if ($invalidWeightCount > 0) {
+            $reasons[] = "{$invalidWeightCount} BERAT TIDAK VALID";
+        }
+
+        return [
+            'rows' => $rows,
+            'totals' => [
+                'total_pcs' => $totalPcs,
+                'total_berat_jadi' => $totalBeratJadi,
+                'total_bruto' => $totalBruto,
+                'total_netto' => $totalNetto,
+            ],
+            'casting_estimate' => [
+                'min_tuangan' => $minTuangan,
+                'max_tuangan' => $maxTuangan,
+                'range_label' => $tuanganRange,
+            ],
+            'is_incomplete' => $problematicItemCount > 0,
+            'problematic_count' => $problematicItemCount,
+            'unknown_count' => $unknownCount,
+            'missing_weight_count' => $missingWeightCount,
+            'invalid_weight_count' => $invalidWeightCount,
+            'incomplete_reasons' => $reasons,
+        ];
+    }
+
+    /**
+     * Resolve allocation units (pcs + ProductionPlan) for an LCR item, supporting single and multi-allocation trees.
+     *
+     * @return array<int, array{pcs: int, plan: ?ProductionPlan}>
+     */
+    protected function resolveLcrItemWeightUnits(
+        LostWaxLayerControlReportItem $item,
+        Collection $plansById,
+        Collection $linesById
+    ): array {
+        $isiQty = max(0, (int) $item->isi_qty);
+        $allocs = is_array($item->allocations_snapshot) ? $item->allocations_snapshot : [];
+
+        if (empty($allocs) && $item->tree && $item->tree->allocations->isNotEmpty()) {
+            $allocs = $item->tree->allocations->map(fn ($alloc) => [
+                'print_order_line_id' => $alloc->lost_wax_print_order_line_id,
+                'production_plan_id' => $alloc->printOrderLine?->production_plan_id,
+                'allocated_qty' => (int) $alloc->allocated_qty,
+            ])->all();
+        }
+
+        if (empty($allocs)) {
+            return [[
+                'pcs' => $isiQty,
+                'plan' => $item->tree?->printOrderLine?->productionPlan,
+            ]];
+        }
+
+        if (count($allocs) === 1) {
+            $alloc = $allocs[0];
+            $plan = $this->resolvePlanFromAllocation($alloc, $item, $plansById, $linesById);
+
+            return [[
+                'pcs' => $isiQty,
+                'plan' => $plan,
+            ]];
+        }
+
+        $allocatedQuantities = array_map(
+            fn ($a) => max(0, (int) ($a['allocated_qty'] ?? 0)),
+            $allocs
+        );
+        $sumAllocated = array_sum($allocatedQuantities);
+
+        $distributedPcs = [];
+        if ($sumAllocated === $isiQty) {
+            $distributedPcs = $allocatedQuantities;
+        } elseif ($sumAllocated > 0) {
+            $remainders = [];
+            $assignedTotal = 0;
+            foreach ($allocatedQuantities as $idx => $qty) {
+                $exact = ($qty / $sumAllocated) * $isiQty;
+                $floored = (int) floor($exact);
+                $distributedPcs[$idx] = $floored;
+                $assignedTotal += $floored;
+                $remainders[$idx] = $exact - $floored;
+            }
+            $leftover = $isiQty - $assignedTotal;
+            if ($leftover > 0) {
+                arsort($remainders);
+                foreach (array_keys($remainders) as $idx) {
+                    if ($leftover <= 0) {
+                        break;
+                    }
+                    $distributedPcs[$idx]++;
+                    $leftover--;
+                }
+            }
+        } else {
+            foreach ($allocs as $idx => $unused) {
+                $distributedPcs[$idx] = $idx === 0 ? $isiQty : 0;
+            }
+        }
+
+        $units = [];
+        foreach ($allocs as $idx => $alloc) {
+            $units[] = [
+                'pcs' => $distributedPcs[$idx] ?? 0,
+                'plan' => $this->resolvePlanFromAllocation($alloc, $item, $plansById, $linesById),
+            ];
+        }
+
+        return $units;
+    }
+
+    protected function resolvePlanFromAllocation(
+        array $alloc,
+        LostWaxLayerControlReportItem $item,
+        Collection $plansById,
+        Collection $linesById
+    ): ?ProductionPlan {
+        $planId = ! empty($alloc['production_plan_id']) ? (int) $alloc['production_plan_id'] : null;
+        if ($planId !== null && $plansById->has($planId)) {
+            return $plansById->get($planId);
+        }
+
+        $lineId = ! empty($alloc['print_order_line_id']) ? (int) $alloc['print_order_line_id'] : null;
+        if ($lineId !== null && $linesById->has($lineId)) {
+            $linePlan = $linesById->get($lineId)?->productionPlan;
+            if ($linePlan !== null) {
+                return $linePlan;
+            }
+        }
+
+        return $item->tree?->printOrderLine?->productionPlan;
     }
 }

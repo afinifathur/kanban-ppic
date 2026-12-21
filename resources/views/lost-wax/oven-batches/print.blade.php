@@ -191,21 +191,32 @@
             vertical-align: top;
         }
         .notes-col {
-            width: 66%;
+            width: 42%;
             padding-right: 8px !important;
         }
         .summary-col {
-            width: 34%;
+            width: 58%;
         }
         .summary-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 7.5pt;
+            table-layout: fixed;
+            font-size: 7pt;
         }
         .summary-table th,
         .summary-table td {
             border: 0.75pt solid #000000;
-            padding: 4px 5px;
+            padding: 3px 4px;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+        .summary-incomplete-box {
+            border: 0.75pt solid #b45309;
+            background: #fef3c7;
+            color: #78350f;
+            padding: 4px 6px;
+            margin-bottom: 6px;
+            font-size: 7.2pt;
         }
         .summary-table th {
             background: #e2e8f0;
@@ -394,45 +405,70 @@
                         </div>
                     </td>
                     <td class="summary-col">
+                        @php
+                            $wSummary = $weightSummary ?? [
+                                'rows' => [],
+                                'totals' => [
+                                    'total_tanjek' => (int) ($snapshotData['summary']['total_tanjek'] ?? 0),
+                                    'total_pcs' => (int) ($snapshotData['summary']['total_pcs'] ?? 0),
+                                    'total_berat_jadi' => 0.0,
+                                    'total_bruto' => 0.0,
+                                ],
+                                'is_incomplete' => false,
+                                'problematic_count' => 0,
+                                'incomplete_reasons' => [],
+                            ];
+                        @endphp
                         <table class="summary-table">
                             <colgroup>
-                                <col style="width: 44%;">
-                                <col style="width: 28%;">
-                                <col style="width: 28%;">
+                                <col style="width: 19%;">
+                                <col style="width: 17%;">
+                                <col style="width: 17%;">
+                                <col style="width: 23.5%;">
+                                <col style="width: 23.5%;">
                             </colgroup>
                             <thead>
                                 <tr>
                                     <th class="text-left">KATEGORI</th>
                                     <th class="text-right">JUMLAH TANJEK</th>
                                     <th class="text-right">TOTAL PCS</th>
+                                    <th class="text-right">TOTAL BERAT JADI (KG)</th>
+                                    <th class="text-right">TOTAL BERAT BRUTO (KG)</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr>
-                                    <td>FITTING</td>
-                                    <td class="text-right font-mono">{{ number_format($snapshotData['summary']['fitting_tanjek']) }}</td>
-                                    <td class="text-right font-mono">{{ number_format($snapshotData['summary']['fitting_pcs']) }}</td>
-                                </tr>
-                                <tr>
-                                    <td>FL SS</td>
-                                    <td class="text-right font-mono">{{ number_format($snapshotData['summary']['flange_ss_tanjek']) }}</td>
-                                    <td class="text-right font-mono">{{ number_format($snapshotData['summary']['flange_ss_pcs']) }}</td>
-                                </tr>
-                                <tr>
-                                    <td>FL BESI</td>
-                                    <td class="text-right font-mono">{{ number_format($snapshotData['summary']['flange_besi_tanjek']) }}</td>
-                                    <td class="text-right font-mono">{{ number_format($snapshotData['summary']['flange_besi_pcs']) }}</td>
-                                </tr>
+                                @forelse($wSummary['rows'] as $sRow)
+                                    <tr>
+                                        <td>{{ $sRow['label'] }}</td>
+                                        <td class="text-right font-mono">{{ number_format($sRow['tanjek']) }}</td>
+                                        <td class="text-right font-mono">{{ number_format($sRow['pcs']) }}</td>
+                                        <td class="text-right font-mono">{{ number_format($sRow['total_berat_jadi'], 2) }}</td>
+                                        <td class="text-right font-mono">{{ number_format($sRow['total_bruto'], 2) }}</td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="5" class="text-center">Tidak ada item.</td>
+                                    </tr>
+                                @endforelse
                                 <tr class="summary-total">
                                     <td>TOTAL</td>
-                                    <td class="text-right font-mono">{{ number_format($snapshotData['summary']['total_tanjek']) }}</td>
-                                    <td class="text-right font-mono">{{ number_format($snapshotData['summary']['total_pcs']) }}</td>
+                                    <td class="text-right font-mono">{{ number_format($wSummary['totals']['total_tanjek']) }}</td>
+                                    <td class="text-right font-mono">{{ number_format($wSummary['totals']['total_pcs']) }}</td>
+                                    <td class="text-right font-mono">{{ number_format($wSummary['totals']['total_berat_jadi'], 2) }}</td>
+                                    <td class="text-right font-mono">{{ number_format($wSummary['totals']['total_bruto'], 2) }}</td>
                                 </tr>
                             </tbody>
                         </table>
                     </td>
                 </tr>
             </table>
+
+            @if($wSummary['is_incomplete'])
+                <div class="summary-incomplete-box">
+                    <strong>ESTIMASI BELUM LENGKAP:</strong>
+                    {{ $wSummary['problematic_count'] }} item bermasalah ({{ implode(', ', $wSummary['incomplete_reasons']) }}) tidak dimasukkan ke subtotal berat jadi/bruto. Total berat di atas hanya mencakup item yang memiliki kategori &amp; berat valid.
+                </div>
+            @endif
 
             <table class="sign-table">
                 <tr>

@@ -38,6 +38,53 @@
             $formattedTotalWeight = $hasWeightFraction
                 ? number_format($roundedTotalWeight, 2)
                 : number_format($roundedTotalWeight, 0);
+
+            $v1ScopeFactors = [
+                'FLANGE_STAINLESS' => ['bruto' => 1.20, 'netto' => 1.10],
+                'FLANGE_BESI' => ['bruto' => 1.20, 'netto' => 1.10],
+                'FITTING_STAINLESS' => ['bruto' => 1.45, 'netto' => 1.10],
+            ];
+            $totalBrutoWeight = 0.0;
+            $totalNettoWeight = 0.0;
+            $v1UnknownCount = 0;
+            $v1MissingWeightCount = 0;
+            $v1InvalidWeightCount = 0;
+            $v1ProblematicCount = 0;
+            $v1ItemsForJs = [];
+
+            foreach ($printOrder->lines as $line) {
+                $qty = max(0, (int) ($line->qty_ordered ?? 0));
+                $plan = $line->productionPlan;
+                $rawScope = strtoupper(trim((string) ($plan?->product_scope ?? '')));
+                $scopeKey = isset($v1ScopeFactors[$rawScope]) ? $rawScope : 'UNKNOWN';
+                $rawWeight = $plan?->weight;
+                $hasWeight = $rawWeight !== null && $rawWeight !== '';
+                $numWeight = $hasWeight ? (float) $rawWeight : null;
+
+                if ($scopeKey === 'UNKNOWN') {
+                    $v1UnknownCount++;
+                }
+                if (! $hasWeight) {
+                    $v1MissingWeightCount++;
+                } elseif ($numWeight <= 0) {
+                    $v1InvalidWeightCount++;
+                }
+
+                if ($scopeKey !== 'UNKNOWN' && $hasWeight && $numWeight > 0) {
+                    $totalBrutoWeight += $qty * $numWeight * $v1ScopeFactors[$scopeKey]['bruto'];
+                    $totalNettoWeight += $qty * $numWeight * $v1ScopeFactors[$scopeKey]['netto'];
+                } else {
+                    $v1ProblematicCount++;
+                }
+
+                $v1ItemsForJs[] = [
+                    'qty' => $qty,
+                    'weight' => $hasWeight ? (string) $rawWeight : '',
+                    'scope' => $scopeKey,
+                ];
+            }
+            $formattedBrutoWeight = number_format(round($totalBrutoWeight, 2), 2);
+            $formattedNettoWeight = number_format(round($totalNettoWeight, 2), 2);
             
             $statusClass = match($printOrder->status) {
                 'DRAFT' => 'bg-slate-100 text-slate-700 border-slate-300',
@@ -74,7 +121,7 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-6 text-sm">
+            <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-6 text-sm">
                 <div>
                     <span class="block text-xs font-bold text-slate-400 uppercase">Tanggal Cetak</span>
                     <span class="font-bold text-slate-700">{{ $printOrder->scheduled_date ? $printOrder->scheduled_date->format('d F Y') : '-' }}</span>
@@ -92,9 +139,27 @@
                     <span class="font-bold text-slate-700">{{ $totalItems }} item</span>
                 </div>
                 <div>
-                    <span class="block text-xs font-bold text-slate-400 uppercase">Total Berat</span>
+                    <span class="block text-xs font-bold text-slate-400 uppercase">Total Berat Jadi (KG)</span>
                     <span class="font-bold text-slate-700">{{ $formattedTotalWeight }} kg</span>
                 </div>
+                <div>
+                    <span class="block text-xs font-bold text-slate-400 uppercase">Total Berat Bruto (KG)</span>
+                    <span id="show-bruto-weight" class="font-bold text-slate-700">{{ $formattedBrutoWeight }} kg</span>
+                </div>
+                <div>
+                    <span class="block text-xs font-bold text-slate-400 uppercase">Total Berat Netto (KG)</span>
+                    <span id="show-netto-weight" class="font-bold text-slate-700">{{ $formattedNettoWeight }} kg</span>
+                </div>
+            </div>
+            @php
+                $v1Reasons = [];
+                if ($v1UnknownCount > 0) $v1Reasons[] = $v1UnknownCount.' UNKNOWN';
+                if ($v1MissingWeightCount > 0) $v1Reasons[] = $v1MissingWeightCount.' BERAT TIDAK TERSEDIA';
+                if ($v1InvalidWeightCount > 0) $v1Reasons[] = $v1InvalidWeightCount.' BERAT TIDAK VALID';
+            @endphp
+            <div id="show-incomplete-badge" class="{{ $v1ProblematicCount > 0 ? '' : 'hidden ' }}mt-3 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex items-center gap-2">
+                <i class="fas fa-exclamation-triangle shrink-0"></i>
+                <span id="show-incomplete-text">ESTIMASI BELUM LENGKAP ({{ $v1ProblematicCount }} item: {{ implode(', ', $v1Reasons) }})</span>
             </div>
         </div>
 
@@ -400,4 +465,18 @@
             sessionStorage.removeItem(@json($selectionStorageKey));
         </script>
     @endif
+
+    <script src="{{ asset('js/lost-wax-weight-calculator-v1.js') }}"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (!window.LostWaxWeightCalculatorV1) return;
+            const summary = window.LostWaxWeightCalculatorV1.computeSummary(@json($v1ItemsForJs));
+            window.LostWaxWeightCalculatorV1.renderSummaryDom(summary, {
+                brutoEl: document.getElementById('show-bruto-weight'),
+                nettoEl: document.getElementById('show-netto-weight'),
+                incompleteBadgeEl: document.getElementById('show-incomplete-badge'),
+                incompleteTextEl: document.getElementById('show-incomplete-text'),
+            });
+        });
+    </script>
 @endsection

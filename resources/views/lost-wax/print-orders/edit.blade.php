@@ -6,27 +6,55 @@
             <h1 class="text-lg font-bold text-slate-800 leading-tight">Edit Perintah Cetak: {{ $printOrder->print_order_number }}</h1>
             <p class="text-gray-500 text-[10px]">Ubah informasi dokumen atau kuantitas untuk Perintah Cetak draft ini</p>
         </div>
-        <div class="flex items-stretch divide-x divide-slate-200 bg-white border border-slate-200 rounded-lg shadow-sm shrink-0">
-            <div class="flex items-center gap-2 px-3 py-1.5">
-                <span class="text-blue-500 text-sm" aria-hidden="true"><i class="fas fa-list"></i></span>
-                <div class="text-right leading-tight">
-                    <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Item</div>
-                    <div id="summary-item-count" class="text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 ITEM</div>
+        <div class="flex flex-col items-end gap-1 shrink-0">
+            <div id="selection-summary-bar" class="flex flex-wrap items-stretch divide-x divide-slate-200 bg-white border border-slate-200 rounded-lg shadow-sm shrink-0">
+                <div class="flex items-center gap-2 px-2.5 py-1.5">
+                    <span class="text-blue-500 text-sm" aria-hidden="true"><i class="fas fa-list"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Item</div>
+                        <div id="summary-item-count" class="text-xs sm:text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 ITEM</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5">
+                    <span class="text-indigo-500 text-sm" aria-hidden="true"><i class="fas fa-cubes"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Qty (PCS)</div>
+                        <div id="summary-total-pcs" class="text-xs sm:text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 pcs</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5">
+                    <span class="text-emerald-500 text-sm" aria-hidden="true"><i class="fas fa-weight-hanging"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Berat (KG)</div>
+                        <div id="summary-total-kg" class="text-xs sm:text-sm font-bold text-emerald-600 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 bg-amber-50/40">
+                    <span class="text-amber-600 text-sm" aria-hidden="true"><i class="fas fa-fire"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-amber-700 uppercase tracking-wider whitespace-nowrap">Total Berat Bruto (KG)</div>
+                        <div id="summary-bruto-weight" class="text-xs sm:text-sm font-bold text-amber-700 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 bg-sky-50/40">
+                    <span class="text-sky-600 text-sm" aria-hidden="true"><i class="fas fa-balance-scale"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-sky-700 uppercase tracking-wider whitespace-nowrap">Total Berat Netto (KG)</div>
+                        <div id="summary-netto-weight" class="text-xs sm:text-sm font-bold text-sky-700 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 bg-rose-50/40">
+                    <span class="text-rose-600 text-sm" aria-hidden="true"><i class="fas fa-fill-drip"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-rose-700 uppercase tracking-wider whitespace-nowrap">Estimasi Tuangan</div>
+                        <div id="summary-tuangan" class="text-xs sm:text-sm font-bold text-rose-700 whitespace-nowrap" aria-live="polite">0 tuangan</div>
+                        <div class="text-[8px] text-slate-400 whitespace-nowrap">(180–200 kg/tuangan)</div>
+                    </div>
                 </div>
             </div>
-            <div class="flex items-center gap-2 px-3 py-1.5">
-                <span class="text-indigo-500 text-sm" aria-hidden="true"><i class="fas fa-cubes"></i></span>
-                <div class="text-right leading-tight">
-                    <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Qty (PCS)</div>
-                    <div id="summary-total-pcs" class="text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 pcs</div>
-                </div>
-            </div>
-            <div class="flex items-center gap-2 px-3 py-1.5">
-                <span class="text-emerald-500 text-sm" aria-hidden="true"><i class="fas fa-weight-hanging"></i></span>
-                <div class="text-right leading-tight">
-                    <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Berat (KG)</div>
-                    <div id="summary-total-kg" class="text-sm font-bold text-emerald-600 whitespace-nowrap" aria-live="polite">0 kg</div>
-                </div>
+            <div id="summary-incomplete-badge" class="hidden text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-0.5 flex items-center gap-1.5" aria-live="polite">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span id="summary-incomplete-text">ESTIMASI BELUM LENGKAP</span>
             </div>
         </div>
     </div>
@@ -129,7 +157,8 @@
                                         <input type="number" name="items[{{ $index }}][qty_ordered]" 
                                              value="{{ old("items.{$index}.qty_ordered", $line->qty_ordered) }}" 
                                              min="1" required
-                                             data-weight-per-piece="{{ $line->productionPlan?->weight ?? 0 }}"
+                                             data-weight-per-piece="{{ $line->productionPlan && $line->productionPlan->weight !== null ? $line->productionPlan->weight : '' }}"
+                                             data-scope="{{ $line->productionPlan?->product_scope ?: 'UNKNOWN' }}"
                                              class="qty-input w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-sm text-center font-bold text-slate-800 focus:outline-none focus:border-amber-500">
                                         <div class="warning-text text-[10px] text-amber-600 mt-1 font-semibold hidden">
                                             Over-scheduled!
@@ -293,47 +322,48 @@
     @endif
 
     <!-- Alert / Concurrency Logic -->
+    <script src="{{ asset('js/lost-wax-weight-calculator-v1.js') }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            const calc = window.LostWaxWeightCalculatorV1;
             // Watch qty inputs for warnings
             const qtyInputs = document.querySelectorAll('.qty-input');
 
             const summaryTotalPcsEl = document.getElementById('summary-total-pcs');
             const summaryTotalKgEl = document.getElementById('summary-total-kg');
+            const summaryBrutoWeightEl = document.getElementById('summary-bruto-weight');
+            const summaryNettoWeightEl = document.getElementById('summary-netto-weight');
+            const summaryTuanganEl = document.getElementById('summary-tuangan');
+            const summaryIncompleteBadgeEl = document.getElementById('summary-incomplete-badge');
+            const summaryIncompleteTextEl = document.getElementById('summary-incomplete-text');
             const summaryItemCountEl = document.getElementById('summary-item-count');
 
             function formatPcs(value) {
-                return Number(value || 0).toLocaleString('en-US');
-            }
-
-            function formatKg(value) {
-                const rounded = Math.round((value || 0) * 100) / 100;
-                return Number(rounded).toLocaleString('en-US', { maximumFractionDigits: 2 });
+                return calc.formatQty(value);
             }
 
             function recalcSummary() {
-                let totalPcs = 0;
-                let totalKg = 0;
-                let itemCount = 0;
-
-                qtyInputs.forEach(function (input) {
-                    const qty = parseInt(input.value, 10) || 0;
-                    const weight = parseFloat(input.getAttribute('data-weight-per-piece')) || 0;
-
-                    totalPcs += qty;
-                    totalKg += qty * weight;
-                    itemCount += 1;
+                const items = Array.from(qtyInputs).map(function (input) {
+                    const rawQty = parseInt(input.value, 10);
+                    return {
+                        qty: (!isNaN(rawQty) && rawQty > 0) ? rawQty : 0,
+                        weight: input.getAttribute('data-weight-per-piece'),
+                        scope: input.getAttribute('data-scope'),
+                    };
                 });
 
-                if (summaryTotalPcsEl) {
-                    summaryTotalPcsEl.textContent = formatPcs(totalPcs) + ' pcs';
-                }
-                if (summaryTotalKgEl) {
-                    summaryTotalKgEl.textContent = formatKg(totalKg) + ' kg';
-                }
-                if (summaryItemCountEl) {
-                    summaryItemCountEl.textContent = itemCount + ' ITEM';
-                }
+                const summary = calc.computeSummary(items);
+                calc.renderSummaryDom(summary, {
+                    countEl: summaryItemCountEl,
+                    countSuffix: ' ITEM',
+                    qtyEl: summaryTotalPcsEl,
+                    jadiEl: summaryTotalKgEl,
+                    brutoEl: summaryBrutoWeightEl,
+                    nettoEl: summaryNettoWeightEl,
+                    tuanganEl: summaryTuanganEl,
+                    incompleteBadgeEl: summaryIncompleteBadgeEl,
+                    incompleteTextEl: summaryIncompleteTextEl,
+                });
             }
 
             function checkWarning(input) {

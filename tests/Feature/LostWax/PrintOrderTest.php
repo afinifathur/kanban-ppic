@@ -385,12 +385,13 @@ class PrintOrderTest extends TestCase
 
         // Assert empty cells for Hasil and Rusak and Logo Prod
         $response->assertSee('FORM LAPORAN KERJA CETAK LILIN');
-        $response->assertSee('QTY PRODUKSI');
+        $response->assertSee('QTY<br>PRODUKSI', false);
         $response->assertSee('HASIL');
         $response->assertSee('RUSAK');
 
         $html = $response->getContent();
-        $this->assertStringContainsString('transform: scale(0.95)', $html);
+        $this->assertStringContainsString('size: A4 portrait;', $html);
+        $this->assertStringContainsString('margin: 8mm;', $html);
         $this->assertStringContainsString('print-wrapper', $html);
         $this->assertStringNotContainsString('<div class="draft-watermark">', $html);
         $this->assertStringNotContainsString('BELUM DITERBITKAN - JANGAN DIGUNAKAN SEBAGAI PERINTAH PRODUKSI', $html);
@@ -487,8 +488,9 @@ class PrintOrderTest extends TestCase
             // 10 rows per form (2 forms) = 20 rows
             $this->assertSame(20, substr_count($html, '<tr class="h-6">'));
 
-            // Existing print-safe scaling is retained
-            $this->assertStringContainsString('transform: scale(0.95)', $html);
+            // A4 Portrait layout is used without transform scale
+            $this->assertStringContainsString('size: A4 portrait;', $html);
+            $this->assertStringContainsString('margin: 8mm;', $html);
         }
     }
 
@@ -527,8 +529,8 @@ class PrintOrderTest extends TestCase
 
         $html = $response->getContent();
 
-        $this->assertStringContainsString('transform: scale(0.95)', $html);
-        $this->assertStringContainsString('transform-origin: top left', $html);
+        $this->assertStringContainsString('size: A4 portrait;', $html);
+        $this->assertStringContainsString('margin: 8mm;', $html);
 
         // Still two pages with both forms
         $this->assertSame(2, substr_count($html, '<div class="print-page">'));

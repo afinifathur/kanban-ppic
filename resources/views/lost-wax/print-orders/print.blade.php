@@ -12,6 +12,82 @@
         $draftMode = $printOrder->status === 'DRAFT';
         $compactRowCount = 10;
         $expandedRowCount = 30;
+
+        $v1ScopeFactors = [
+            'FLANGE_STAINLESS' => ['bruto' => 1.20, 'netto' => 1.10],
+            'FLANGE_BESI' => ['bruto' => 1.20, 'netto' => 1.10],
+            'FITTING_STAINLESS' => ['bruto' => 1.45, 'netto' => 1.10],
+        ];
+
+        $printRows = [];
+        $totalQtyProduksi = 0;
+        $grandTotalWeight = 0.0;
+        $grandTotalBruto = 0.0;
+        $grandTotalNetto = 0.0;
+        $unknownCount = 0;
+        $missingWeightCount = 0;
+        $invalidWeightCount = 0;
+        $problematicCount = 0;
+
+        foreach ($lines as $line) {
+            $plan = $line->productionPlan;
+            $kodeProduksi = $plan?->code ?: ($line->code ?: '-');
+            $qtyOrdered = max(0, (int) ($line->qty_ordered ?? 0));
+            $qtyDisplay = (int) ($line->qty_outstanding ?? $qtyOrdered);
+            $rawScope = strtoupper(trim((string) ($plan?->product_scope ?? '')));
+            $scopeKey = isset($v1ScopeFactors[$rawScope]) ? $rawScope : 'UNKNOWN';
+
+            $rawWeight = $plan?->weight;
+            $hasWeight = $rawWeight !== null && $rawWeight !== '';
+            $unitWeight = $hasWeight ? (float) $rawWeight : null;
+            $weightValid = $hasWeight && $unitWeight > 0;
+
+            if ($scopeKey === 'UNKNOWN') {
+                $unknownCount++;
+            }
+            if (! $hasWeight) {
+                $missingWeightCount++;
+            } elseif (! $weightValid) {
+                $invalidWeightCount++;
+            }
+
+            $lineTotalWeight = $weightValid ? ($qtyOrdered * $unitWeight) : null;
+            $lineBruto = ($scopeKey !== 'UNKNOWN' && $weightValid)
+                ? ($lineTotalWeight * $v1ScopeFactors[$scopeKey]['bruto'])
+                : null;
+            $lineNetto = ($scopeKey !== 'UNKNOWN' && $weightValid)
+                ? ($lineTotalWeight * $v1ScopeFactors[$scopeKey]['netto'])
+                : null;
+
+            $totalQtyProduksi += $qtyDisplay;
+            if ($lineTotalWeight !== null) {
+                $grandTotalWeight += $lineTotalWeight;
+            }
+            if ($lineBruto !== null && $lineNetto !== null) {
+                $grandTotalBruto += $lineBruto;
+                $grandTotalNetto += $lineNetto;
+            } else {
+                $problematicCount++;
+            }
+
+            $printRows[] = [
+                'line' => $line,
+                'kode_produksi' => $kodeProduksi,
+                'qty_display' => $qtyDisplay,
+                'has_weight' => $hasWeight,
+                'weight_valid' => $weightValid,
+                'unit_weight' => $unitWeight,
+                'scope_key' => $scopeKey,
+                'line_total_weight' => $lineTotalWeight,
+                'line_bruto' => $lineBruto,
+                'line_netto' => $lineNetto,
+            ];
+        }
+
+        $incompleteReasons = [];
+        if ($unknownCount > 0) $incompleteReasons[] = $unknownCount.' UNKNOWN';
+        if ($missingWeightCount > 0) $incompleteReasons[] = $missingWeightCount.' BERAT TIDAK TERSEDIA';
+        if ($invalidWeightCount > 0) $incompleteReasons[] = $invalidWeightCount.' BERAT TIDAK VALID';
     @endphp
     <style>
         .print-form-page {
@@ -56,11 +132,32 @@
             position: relative;
         }
 
+        .form1-table {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+            font-size: 7pt;
+        }
+
+        .form1-table th {
+            font-size: 6.5pt;
+            line-height: 1.15;
+            padding: 3px 2px;
+            word-break: normal;
+            overflow-wrap: normal;
+        }
+
+        .form1-table td {
+            font-size: 7pt;
+            line-height: 1.15;
+            padding: 2px 3px;
+        }
+
         @if($isExpandedPrint)
         @media print {
             @page {
                 size: A4 portrait;
-                margin: 0;
+                margin: 8mm;
             }
 
             body {
@@ -77,17 +174,13 @@
 
             .print-wrapper {
                 display: block !important;
-                width: 100% !important;
+                width: 194mm !important;
             }
 
             .print-page {
                 break-after: page;
                 page-break-after: always;
-                width: 210mm !important;
-                transform: scale(0.95);
-                transform-origin: top left;
-                margin-left: 5.25mm;
-                margin-top: 5mm;
+                width: 194mm !important;
             }
 
             .print-page:last-child {
@@ -97,14 +190,14 @@
 
             .print-page__content {
                 display: block !important;
-                width: 210mm !important;
+                width: 194mm !important;
             }
         }
         @else
         @media print {
             @page {
                 size: A4 portrait;
-                margin: 0;
+                margin: 8mm;
             }
             body {
                 background: #fff !important;
@@ -117,12 +210,8 @@
                 display: none !important;
             }
             .print-wrapper {
-                transform: scale(0.95) !important;
-                transform-origin: top left !important;
-                margin-left: 5.25mm !important;
-                margin-top: 5mm !important;
                 display: block !important;
-                width: 210mm !important;
+                width: 194mm !important;
             }
         }
         @endif
@@ -141,7 +230,7 @@
 
     <div class="print-wrapper">
         @if(! $isExpandedPrint)
-            <div class="max-w-4xl mx-auto bg-white p-6 shadow-sm border border-slate-200 print:border-none print:shadow-none print:w-full print:p-0">
+            <div class="w-[194mm] max-w-full mx-auto bg-white p-4 shadow-sm border border-slate-200 print:border-none print:shadow-none print:w-[194mm] print:p-0">
 
                 <!-- ========================================== -->
                 <!-- FORM 1: FORM LAPORAN KERJA CETAK LILIN     -->
@@ -191,52 +280,118 @@
                     </div>
 
                     <!-- Table Form 1 -->
-                    <table class="w-full border-collapse border border-black text-xs mb-2 table-fixed">
+                    <table class="form1-table border border-black mb-1.5">
+                        <colgroup>
+                            <col style="width: 6mm;">
+                            <col style="width: 20mm;">
+                            <col style="width: 35mm;">
+                            <col style="width: 13mm;">
+                            <col style="width: 10mm;">
+                            <col style="width: 13mm;">
+                            <col style="width: 15mm;">
+                            <col style="width: 15mm;">
+                            <col style="width: 15mm;">
+                            <col style="width: 10mm;">
+                            <col style="width: 8mm;">
+                            <col style="width: 14mm;">
+                            <col style="width: 10mm;">
+                            <col style="width: 10mm;">
+                        </colgroup>
                         <thead>
-                            <tr class="bg-slate-100 text-black border-b border-black font-bold text-[9px] uppercase text-center">
-                                <th class="border border-black p-1 w-[4%]">NO</th>
-                                <th class="border border-black p-1 w-[15%]">NO.PO / SPK</th>
-                                <th class="border border-black p-1 text-left w-[34%]">NAMA PRODUK</th>
-                                <th class="border border-black p-1 w-[10%]">UKURAN</th>
-                                <th class="border border-black p-1 w-[10%]">QTY PRODUKSI</th>
-                                <th class="border border-black p-1 w-[6%]">AISI</th>
-                                <th class="border border-black p-1 w-[6%]">LOGO</th>
-                                <th class="border border-black p-1 w-[9%]">INIT CUST</th>
-                                <th class="border border-black p-1 w-[7%]">HASIL</th>
-                                <th class="border border-black p-1 w-[7%]">RUSAK</th>
+                            <tr class="bg-slate-100 text-black border-b border-black font-bold uppercase text-center">
+                                <th class="border border-black">NO</th>
+                                <th class="border border-black">KODE<br>PRODUKSI</th>
+                                <th class="border border-black text-left">NAMA<br>PRODUK</th>
+                                <th class="border border-black">UKURAN</th>
+                                <th class="border border-black">BERAT<br>(KG)</th>
+                                <th class="border border-black">QTY<br>PRODUKSI</th>
+                                <th class="border border-black">TOTAL<br>BERAT<br>(KG)</th>
+                                <th class="border border-black">TOTAL<br>BRUTO<br>(KG)</th>
+                                <th class="border border-black">TOTAL<br>NETTO<br>(KG)</th>
+                                <th class="border border-black">AISI</th>
+                                <th class="border border-black">LOGO</th>
+                                <th class="border border-black">INIT<br>CUST</th>
+                                <th class="border border-black">HASIL</th>
+                                <th class="border border-black">RUSAK</th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach($lines->take($compactRowCount) as $index => $line)
+                            @foreach(array_slice($printRows, 0, $compactRowCount) as $index => $row)
+                                @php $line = $row['line']; @endphp
                                 <tr class="h-6">
-                                    <td class="border border-black p-1 text-center font-bold">{{ $index + 1 }}</td>
-                                    <td class="border border-black p-1 font-mono text-center break-all text-[10px] leading-tight">{{ $line->code ?: '-' }}</td>
-                                    <td class="border border-black p-1 font-bold leading-tight break-words text-[10px]">{{ $line->item_name }}</td>
-                                    <td class="border border-black p-1 text-center font-mono break-words text-[10px] leading-tight">{{ $line->size ?: '-' }}</td>
-                                    <td class="border border-black p-1 text-center font-bold">{{ number_format($line->qty_outstanding) }}</td>
-                                    <td class="border border-black p-1 text-center font-mono break-words text-[10px] leading-tight">{{ $line->aisi ?: '-' }}</td>
-                                    <td class="border border-black p-1 text-center"></td>
-                                    <td class="border border-black p-1 text-center uppercase font-bold break-words text-[10px] leading-tight">{{ $line->customer ?: '-' }}</td>
-                                    <td class="border border-black p-1 text-center"></td>
-                                    <td class="border border-black p-1 text-center"></td>
+                                    <td class="border border-black text-center font-bold">{{ $index + 1 }}</td>
+                                    <td class="border border-black font-mono text-center whitespace-nowrap">{{ $row['kode_produksi'] }}</td>
+                                    <td class="border border-black font-bold break-words">{{ $line->item_name }}</td>
+                                    <td class="border border-black text-center font-mono break-words">{{ $line->size ?: '-' }}</td>
+                                    <td class="border border-black text-right font-mono">
+                                        @if($row['weight_valid'])
+                                            {{ number_format($row['unit_weight'], 2) }}
+                                        @elseif(! $row['has_weight'])
+                                            <span class="text-[6pt] text-rose-700 font-bold">BERAT TIDAK TERSEDIA</span>
+                                        @else
+                                            <span class="text-[6pt] text-rose-700 font-bold">BERAT TIDAK VALID</span>
+                                        @endif
+                                    </td>
+                                    <td class="border border-black text-center font-bold">{{ number_format($row['qty_display']) }}</td>
+                                    <td class="border border-black text-right font-mono">{{ $row['line_total_weight'] !== null ? number_format(round($row['line_total_weight'], 2), 2) : '-' }}</td>
+                                    <td class="border border-black text-right font-mono">
+                                        @if($row['line_bruto'] !== null)
+                                            {{ number_format(round($row['line_bruto'], 2), 2) }}
+                                        @elseif($row['scope_key'] === 'UNKNOWN')
+                                            <span class="text-[6pt] text-rose-700 font-bold">UNKNOWN</span>
+                                        @else
+                                            -
+                                        @endif
+                                    </td>
+                                    <td class="border border-black text-right font-mono">
+                                        @if($row['line_netto'] !== null)
+                                            {{ number_format(round($row['line_netto'], 2), 2) }}
+                                        @elseif($row['scope_key'] === 'UNKNOWN')
+                                            <span class="text-[6pt] text-rose-700 font-bold">UNKNOWN</span>
+                                        @else
+                                            -
+                                        @endif
+                                    </td>
+                                    <td class="border border-black text-center font-mono break-words">{{ $line->aisi ?: '-' }}</td>
+                                    <td class="border border-black text-center"></td>
+                                    <td class="border border-black text-center uppercase font-bold break-words">{{ $line->customer ?: '-' }}</td>
+                                    <td class="border border-black text-center"></td>
+                                    <td class="border border-black text-center"></td>
                                 </tr>
                             @endforeach
                             @for($i = $lineCount; $i < $compactRowCount; $i++)
                                 <tr class="h-6">
-                                    <td class="border border-black p-1 text-center font-bold text-slate-300">{{ $i + 1 }}</td>
-                                    <td class="border border-black p-1"></td>
-                                    <td class="border border-black p-1"></td>
-                                    <td class="border border-black p-1"></td>
-                                    <td class="border border-black p-1"></td>
-                                    <td class="border border-black p-1"></td>
-                                    <td class="border border-black p-1"></td>
-                                    <td class="border border-black p-1"></td>
-                                    <td class="border border-black p-1"></td>
-                                    <td class="border border-black p-1"></td>
+                                    <td class="border border-black px-1 py-0.5 text-center font-bold text-slate-300">{{ $i + 1 }}</td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
                                 </tr>
                             @endfor
+                            <tr class="bg-slate-100 font-extrabold text-[9px]">
+                                <td colspan="5" class="border border-black px-1.5 py-1 text-right uppercase">TOTAL</td>
+                                <td class="border border-black px-1 py-1 text-center"><span>{{ number_format($totalQtyProduksi) }}</span></td>
+                                <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalWeight, 2), 2) }}</td>
+                                <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalBruto, 2), 2) }}</td>
+                                <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalNetto, 2), 2) }}</td>
+                                <td colspan="5" class="border border-black px-1 py-1"></td>
+                            </tr>
                         </tbody>
                     </table>
+                    @if($problematicCount > 0)
+                        <div class="mb-1.5 px-2 py-1 border border-rose-400 bg-rose-50 text-[8px] font-bold text-rose-800">
+                            ESTIMASI BELUM LENGKAP: {{ $problematicCount }} item bermasalah ({{ implode(', ', $incompleteReasons) }}) tidak dihitung dalam Total Bruto/Netto.
+                        </div>
+                    @endif
 
                     <!-- Signatures (Form 1) -->
                     <div class="grid grid-cols-3 text-center text-xs font-bold mt-2">
@@ -380,7 +535,7 @@
             </div>
         @else
             <div class="print-page">
-                <div class="max-w-4xl mx-auto bg-white p-6 shadow-sm border border-slate-200 print:border-none print:shadow-none print:w-full print:p-0">
+                <div class="w-[194mm] max-w-full mx-auto bg-white p-4 shadow-sm border border-slate-200 print:border-none print:shadow-none print:w-[194mm] print:p-0">
 
                     <div class="print-form-page">
                         @if($draftMode)
@@ -425,52 +580,118 @@
                             </div>
                         </div>
 
-                        <table class="w-full border-collapse border border-black text-xs mb-2 table-fixed">
+                        <table class="form1-table border border-black mb-1.5">
+                            <colgroup>
+                                <col style="width: 6mm;">
+                                <col style="width: 20mm;">
+                                <col style="width: 35mm;">
+                                <col style="width: 13mm;">
+                                <col style="width: 10mm;">
+                                <col style="width: 13mm;">
+                                <col style="width: 15mm;">
+                                <col style="width: 15mm;">
+                                <col style="width: 15mm;">
+                                <col style="width: 10mm;">
+                                <col style="width: 8mm;">
+                                <col style="width: 14mm;">
+                                <col style="width: 10mm;">
+                                <col style="width: 10mm;">
+                            </colgroup>
                             <thead>
-                                <tr class="bg-slate-100 text-black border-b border-black font-bold text-[9px] uppercase text-center">
-                                    <th class="border border-black p-1 w-[4%]">NO</th>
-                                    <th class="border border-black p-1 w-[15%]">NO.PO / SPK</th>
-                                    <th class="border border-black p-1 text-left w-[34%]">NAMA PRODUK</th>
-                                    <th class="border border-black p-1 w-[10%]">UKURAN</th>
-                                    <th class="border border-black p-1 w-[10%]">QTY PRODUKSI</th>
-                                    <th class="border border-black p-1 w-[6%]">AISI</th>
-                                    <th class="border border-black p-1 w-[6%]">LOGO</th>
-                                    <th class="border border-black p-1 w-[9%]">INIT CUST</th>
-                                    <th class="border border-black p-1 w-[7%]">HASIL</th>
-                                    <th class="border border-black p-1 w-[7%]">RUSAK</th>
+                                <tr class="bg-slate-100 text-black border-b border-black font-bold uppercase text-center">
+                                    <th class="border border-black">NO</th>
+                                    <th class="border border-black">KODE<br>PRODUKSI</th>
+                                    <th class="border border-black text-left">NAMA<br>PRODUK</th>
+                                    <th class="border border-black">UKURAN</th>
+                                    <th class="border border-black">BERAT<br>(KG)</th>
+                                    <th class="border border-black">QTY<br>PRODUKSI</th>
+                                    <th class="border border-black">TOTAL<br>BERAT<br>(KG)</th>
+                                    <th class="border border-black">TOTAL<br>BRUTO<br>(KG)</th>
+                                    <th class="border border-black">TOTAL<br>NETTO<br>(KG)</th>
+                                    <th class="border border-black">AISI</th>
+                                    <th class="border border-black">LOGO</th>
+                                    <th class="border border-black">INIT<br>CUST</th>
+                                    <th class="border border-black">HASIL</th>
+                                    <th class="border border-black">RUSAK</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach($lines as $index => $line)
+                                @foreach($printRows as $index => $row)
+                                    @php $line = $row['line']; @endphp
                                     <tr class="h-6">
-                                        <td class="border border-black p-1 text-center font-bold">{{ $index + 1 }}</td>
-                                        <td class="border border-black p-1 font-mono text-center break-all text-[10px] leading-tight">{{ $line->code ?: '-' }}</td>
-                                        <td class="border border-black p-1 font-bold leading-tight break-words text-[10px]">{{ $line->item_name }}</td>
-                                        <td class="border border-black p-1 text-center font-mono break-words text-[10px] leading-tight">{{ $line->size ?: '-' }}</td>
-                                        <td class="border border-black p-1 text-center font-bold">{{ number_format($line->qty_outstanding) }}</td>
-                                        <td class="border border-black p-1 text-center font-mono break-words text-[10px] leading-tight">{{ $line->aisi ?: '-' }}</td>
-                                        <td class="border border-black p-1 text-center"></td>
-                                        <td class="border border-black p-1 text-center uppercase font-bold break-words text-[10px] leading-tight">{{ $line->customer ?: '-' }}</td>
-                                        <td class="border border-black p-1 text-center"></td>
-                                        <td class="border border-black p-1 text-center"></td>
+                                        <td class="border border-black text-center font-bold">{{ $index + 1 }}</td>
+                                        <td class="border border-black font-mono text-center whitespace-nowrap">{{ $row['kode_produksi'] }}</td>
+                                        <td class="border border-black font-bold break-words">{{ $line->item_name }}</td>
+                                        <td class="border border-black text-center font-mono break-words">{{ $line->size ?: '-' }}</td>
+                                        <td class="border border-black text-right font-mono">
+                                            @if($row['weight_valid'])
+                                                {{ number_format($row['unit_weight'], 2) }}
+                                            @elseif(! $row['has_weight'])
+                                                <span class="text-[6pt] text-rose-700 font-bold">BERAT TIDAK TERSEDIA</span>
+                                            @else
+                                                <span class="text-[6pt] text-rose-700 font-bold">BERAT TIDAK VALID</span>
+                                            @endif
+                                        </td>
+                                        <td class="border border-black text-center font-bold">{{ number_format($row['qty_display']) }}</td>
+                                        <td class="border border-black text-right font-mono">{{ $row['line_total_weight'] !== null ? number_format(round($row['line_total_weight'], 2), 2) : '-' }}</td>
+                                        <td class="border border-black text-right font-mono">
+                                            @if($row['line_bruto'] !== null)
+                                                {{ number_format(round($row['line_bruto'], 2), 2) }}
+                                            @elseif($row['scope_key'] === 'UNKNOWN')
+                                                <span class="text-[6pt] text-rose-700 font-bold">UNKNOWN</span>
+                                            @else
+                                                -
+                                            @endif
+                                        </td>
+                                        <td class="border border-black text-right font-mono">
+                                            @if($row['line_netto'] !== null)
+                                                {{ number_format(round($row['line_netto'], 2), 2) }}
+                                            @elseif($row['scope_key'] === 'UNKNOWN')
+                                                <span class="text-[6pt] text-rose-700 font-bold">UNKNOWN</span>
+                                            @else
+                                                -
+                                            @endif
+                                        </td>
+                                        <td class="border border-black text-center font-mono break-words">{{ $line->aisi ?: '-' }}</td>
+                                        <td class="border border-black text-center"></td>
+                                        <td class="border border-black text-center uppercase font-bold break-words">{{ $line->customer ?: '-' }}</td>
+                                        <td class="border border-black text-center"></td>
+                                        <td class="border border-black text-center"></td>
                                     </tr>
                                 @endforeach
                                 @for($i = $lineCount; $i < $expandedRowCount; $i++)
                                     <tr class="h-6">
-                                        <td class="border border-black p-1 text-center font-bold text-slate-300">{{ $i + 1 }}</td>
-                                        <td class="border border-black p-1"></td>
-                                        <td class="border border-black p-1"></td>
-                                        <td class="border border-black p-1"></td>
-                                        <td class="border border-black p-1"></td>
-                                        <td class="border border-black p-1"></td>
-                                        <td class="border border-black p-1"></td>
-                                        <td class="border border-black p-1"></td>
-                                        <td class="border border-black p-1"></td>
-                                        <td class="border border-black p-1"></td>
+                                        <td class="border border-black px-1 py-0.5 text-center font-bold text-slate-300">{{ $i + 1 }}</td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
                                     </tr>
                                 @endfor
+                                <tr class="bg-slate-100 font-extrabold text-[9px]">
+                                    <td colspan="5" class="border border-black px-1.5 py-1 text-right uppercase">TOTAL</td>
+                                    <td class="border border-black px-1 py-1 text-center"><span>{{ number_format($totalQtyProduksi) }}</span></td>
+                                    <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalWeight, 2), 2) }}</td>
+                                    <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalBruto, 2), 2) }}</td>
+                                    <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalNetto, 2), 2) }}</td>
+                                    <td colspan="5" class="border border-black px-1 py-1"></td>
+                                </tr>
                             </tbody>
                         </table>
+                        @if($problematicCount > 0)
+                            <div class="mb-1.5 px-2 py-1 border border-rose-400 bg-rose-50 text-[8px] font-bold text-rose-800">
+                                ESTIMASI BELUM LENGKAP: {{ $problematicCount }} item bermasalah ({{ implode(', ', $incompleteReasons) }}) tidak dihitung dalam Total Bruto/Netto.
+                            </div>
+                        @endif
 
                         <div class="border border-black p-2 mb-2 text-xs min-h-[48px]">
                             <div class="text-[9px] text-slate-500 uppercase font-bold mb-1">KETERANGAN / CATATAN :</div>
@@ -499,7 +720,7 @@
             </div>
 
             <div class="print-page">
-                <div class="max-w-4xl mx-auto bg-white p-6 shadow-sm border border-slate-200 print:border-none print:shadow-none print:w-full print:p-0">
+                <div class="w-[194mm] max-w-full mx-auto bg-white p-4 shadow-sm border border-slate-200 print:border-none print:shadow-none print:w-[194mm] print:p-0">
 
                     <div class="print-form-page">
                         @if($draftMode)

@@ -1,44 +1,63 @@
 @extends('layouts.app')
 
 @section('top_bar')
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between w-full gap-4">
-        <div>
-            <h1 class="text-lg font-bold text-slate-800 leading-tight">Buat Perintah Cetak Baru</h1>
-            <p class="text-gray-500 text-[10px]">Tentukan tanggal dan jumlah cetak untuk setiap item terpilih</p>
+    <div class="flex items-center justify-between w-full gap-3 min-w-0">
+        <div class="min-w-0 shrink">
+            <h1 class="text-sm sm:text-lg font-bold text-slate-800 leading-tight truncate">Buat Perintah Cetak Baru</h1>
+            <p class="hidden sm:block text-gray-500 text-[10px] truncate">Tentukan tanggal dan jumlah cetak untuk setiap item terpilih</p>
         </div>
-        
-        <div class="flex flex-wrap items-center gap-3">
+
+        <div class="flex flex-col items-end gap-1 min-w-0 max-w-full shrink-0">
             {{-- Summary Bar --}}
-            <div id="selection-summary-bar" class="flex items-stretch divide-x divide-slate-200 bg-white border border-slate-200 rounded-lg shadow-sm shrink-0">
-                <div class="flex items-center gap-2 px-3 py-1.5">
-                    <span class="text-blue-500 text-sm" aria-hidden="true"><i class="fas fa-check-square"></i></span>
+            <div id="selection-summary-bar" class="flex flex-nowrap items-stretch divide-x divide-slate-200 bg-white border border-slate-200 rounded-lg shadow-sm max-w-full overflow-x-auto no-scrollbar">
+                <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 shrink-0">
+                    <span class="text-blue-500 text-xs sm:text-sm" aria-hidden="true"><i class="fas fa-check-square"></i></span>
                     <div class="text-right leading-tight">
                         <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Item Terpilih</div>
-                        <div id="summary-item-count" class="text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">{{ count($plans) }} item</div>
+                        <div id="summary-item-count" class="text-xs sm:text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">{{ count($plans) }} item</div>
                     </div>
                 </div>
-                <div class="flex items-center gap-2 px-3 py-1.5">
-                    <span class="text-indigo-500 text-sm" aria-hidden="true"><i class="fas fa-cubes"></i></span>
+                <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 shrink-0">
+                    <span class="text-indigo-500 text-xs sm:text-sm" aria-hidden="true"><i class="fas fa-cubes"></i></span>
                     <div class="text-right leading-tight">
                         <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Qty (PCS)</div>
-                        <div id="summary-total-pcs" class="text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 pcs</div>
+                        <div id="summary-total-pcs" class="text-xs sm:text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 pcs</div>
                     </div>
                 </div>
-                <div class="flex items-center gap-2 px-3 py-1.5">
-                    <span class="text-emerald-500 text-sm" aria-hidden="true"><i class="fas fa-weight-hanging"></i></span>
+                <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 shrink-0">
+                    <span class="text-emerald-500 text-xs sm:text-sm" aria-hidden="true"><i class="fas fa-weight-hanging"></i></span>
                     <div class="text-right leading-tight">
                         <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Berat (KG)</div>
-                        <div id="summary-total-kg" class="text-sm font-bold text-emerald-600 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                        <div id="summary-total-kg" class="text-xs sm:text-sm font-bold text-emerald-600 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 bg-amber-50/40 shrink-0">
+                    <span class="text-amber-600 text-xs sm:text-sm" aria-hidden="true"><i class="fas fa-fire"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-amber-700 uppercase tracking-wider whitespace-nowrap">Total Berat Bruto (KG)</div>
+                        <div id="summary-bruto-weight" class="text-xs sm:text-sm font-bold text-amber-700 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 bg-sky-50/40 shrink-0">
+                    <span class="text-sky-600 text-xs sm:text-sm" aria-hidden="true"><i class="fas fa-balance-scale"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-sky-700 uppercase tracking-wider whitespace-nowrap">Total Berat Netto (KG)</div>
+                        <div id="summary-netto-weight" class="text-xs sm:text-sm font-bold text-sky-700 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 bg-rose-50/40 shrink-0">
+                    <span class="text-rose-600 text-xs sm:text-sm" aria-hidden="true"><i class="fas fa-fill-drip"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-rose-700 uppercase tracking-wider whitespace-nowrap">Estimasi Tuangan</div>
+                        <div id="summary-tuangan" class="text-xs sm:text-sm font-bold text-rose-700 whitespace-nowrap" aria-live="polite">0 tuangan</div>
+                        <div class="text-[8px] text-slate-400 whitespace-nowrap">(180–200 kg/tuangan)</div>
                     </div>
                 </div>
             </div>
-
-            @php
-                $selectionStorageKey = 'lost-wax-print-orders-selection-'.auth()->id().'-'.(auth()->user()->product_scope ?: 'all');
-            @endphp
-            <a href="{{ route('lost-wax.print-orders.plans') }}" onclick="sessionStorage.removeItem(@json($selectionStorageKey));" class="text-slate-500 hover:text-slate-700 text-xs flex items-center gap-1.5 font-bold shrink-0">
-                <i class="fas fa-arrow-left"></i> Batal & Kembali
-            </a>
+            <div id="summary-incomplete-badge" class="hidden text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-0.5 flex items-center gap-1.5" aria-live="polite">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span id="summary-incomplete-text">ESTIMASI BELUM LENGKAP</span>
+            </div>
         </div>
     </div>
 @endsection
@@ -133,7 +152,8 @@
                                             value="{{ old("items.{$index}.qty_ordered", $defaultQty) }}" 
                                             min="1" required
                                             data-index="{{ $index }}"
-                                            data-weight-per-piece="{{ $plan->weight ?? 0 }}"
+                                            data-weight-per-piece="{{ $plan->weight !== null ? $plan->weight : '' }}"
+                                            data-scope="{{ $plan->product_scope ?: 'UNKNOWN' }}"
                                             class="qty-input w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-sm text-center font-bold text-slate-800 focus:outline-none focus:border-amber-500">
                                         <div class="warning-text text-[10px] text-amber-600 mt-1 font-semibold hidden">
                                             Over-scheduled!
@@ -147,8 +167,12 @@
             </div>
 
             <!-- Submit action -->
+            @php
+                $selectionStorageKey = 'lost-wax-print-orders-selection-v2-'.auth()->id().'-'.(auth()->user()->product_scope ?: 'all');
+                $legacySelectionStorageKey = 'lost-wax-print-orders-selection-'.auth()->id().'-'.(auth()->user()->product_scope ?: 'all');
+            @endphp
             <div class="flex justify-end gap-3">
-                <a href="{{ route('lost-wax.print-orders.plans') }}" onclick="sessionStorage.removeItem(@json($selectionStorageKey));" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-6 rounded-lg text-sm transition-all">
+                <a href="{{ route('lost-wax.print-orders.plans') }}" onclick="sessionStorage.removeItem(@json($selectionStorageKey)); sessionStorage.removeItem(@json($legacySelectionStorageKey));" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-6 rounded-lg text-sm transition-all">
                     Batal
                 </a>
                 <button type="submit" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg text-sm shadow transition-all flex items-center gap-2">
@@ -159,50 +183,42 @@
     </div>
 
     <!-- Alert / Concurrency Logic & Live KG Calculator -->
+    <script src="{{ asset('js/lost-wax-weight-calculator-v1.js') }}"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
+            const calc = window.LostWaxWeightCalculatorV1;
             const dateInput = document.getElementById('scheduled_date');
             const qtyInputs = document.querySelectorAll('.qty-input');
             const summaryTotalPcsEl = document.getElementById('summary-total-pcs');
             const summaryTotalKgEl = document.getElementById('summary-total-kg');
+            const summaryBrutoWeightEl = document.getElementById('summary-bruto-weight');
+            const summaryNettoWeightEl = document.getElementById('summary-netto-weight');
+            const summaryTuanganEl = document.getElementById('summary-tuangan');
+            const summaryIncompleteBadgeEl = document.getElementById('summary-incomplete-badge');
+            const summaryIncompleteTextEl = document.getElementById('summary-incomplete-text');
             const summaryItemCountEl = document.getElementById('summary-item-count');
 
-            function formatPcs(value) {
-                return Number(value || 0).toLocaleString('en-US');
-            }
-
-            function formatKg(value) {
-                const rounded = Math.round((value || 0) * 100) / 100;
-                return Number(rounded).toLocaleString('en-US', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                });
-            }
-
             function recalcSummary() {
-                let totalPcs = 0;
-                let totalKg = 0;
-                let itemCount = 0;
-
-                qtyInputs.forEach(function (input) {
+                const items = Array.from(qtyInputs).map(function (input) {
                     const rawQty = parseInt(input.value, 10);
-                    const qty = (!isNaN(rawQty) && rawQty > 0) ? rawQty : 0;
-                    const weight = Math.max(0, parseFloat(input.getAttribute('data-weight-per-piece')) || 0);
-
-                    totalPcs += qty;
-                    totalKg += qty * weight;
-                    itemCount += 1;
+                    return {
+                        qty: (!isNaN(rawQty) && rawQty > 0) ? rawQty : 0,
+                        weight: input.getAttribute('data-weight-per-piece'),
+                        scope: input.getAttribute('data-scope'),
+                    };
                 });
 
-                if (summaryTotalPcsEl) {
-                    summaryTotalPcsEl.textContent = formatPcs(totalPcs) + ' pcs';
-                }
-                if (summaryTotalKgEl) {
-                    summaryTotalKgEl.textContent = formatKg(totalKg) + ' kg';
-                }
-                if (summaryItemCountEl) {
-                    summaryItemCountEl.textContent = itemCount + ' item';
-                }
+                const summary = calc.computeSummary(items);
+                calc.renderSummaryDom(summary, {
+                    countEl: summaryItemCountEl,
+                    qtyEl: summaryTotalPcsEl,
+                    jadiEl: summaryTotalKgEl,
+                    brutoEl: summaryBrutoWeightEl,
+                    nettoEl: summaryNettoWeightEl,
+                    tuanganEl: summaryTuanganEl,
+                    incompleteBadgeEl: summaryIncompleteBadgeEl,
+                    incompleteTextEl: summaryIncompleteTextEl,
+                });
             }
             
             // Watch date input changes to fetch concurrency-safe document number

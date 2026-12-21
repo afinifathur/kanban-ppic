@@ -163,6 +163,22 @@
         table.lower-table td {
             height: 19px;
         }
+        .summary-meta-box {
+            border: 0.6pt solid #000000;
+            padding: 4px 6px;
+            margin-bottom: 6px;
+            font-size: 7.2pt;
+            page-break-inside: avoid;
+        }
+        .summary-incomplete-box {
+            border: 0.6pt solid #b45309;
+            background: #fef3c7;
+            color: #78350f;
+            padding: 4px 6px;
+            margin-bottom: 6px;
+            font-size: 7pt;
+            page-break-inside: avoid;
+        }
         .notes-box {
             border: 0.6pt solid #000000;
             padding: 4px 6px;
@@ -402,6 +418,78 @@
                 @endforeach
             </tbody>
         </table>
+
+        <!-- BAGIAN C2: RINGKASAN KOMPOSISI DAN BERAT COATING RACK -->
+        @php
+            $cwSummary = $compositionWeightSummary ?? [
+                'rows' => [],
+                'totals' => ['total_pcs' => 0, 'total_berat_jadi' => 0.0, 'total_bruto' => 0.0, 'total_netto' => 0.0],
+                'casting_estimate' => ['min_tuangan' => 0, 'max_tuangan' => 0, 'range_label' => '-'],
+                'is_incomplete' => false,
+                'problematic_count' => 0,
+                'incomplete_reasons' => [],
+            ];
+        @endphp
+        <p class="section-label">Ringkasan Komposisi dan Berat Coating Rack</p>
+        <table class="excel-table" style="page-break-inside: avoid;">
+            <colgroup>
+                <col style="width: 28%;">
+                <col style="width: 14%;">
+                <col style="width: 19.33%;">
+                <col style="width: 19.33%;">
+                <col style="width: 19.34%;">
+            </colgroup>
+            <thead>
+                <tr>
+                    <th>Jenis Produk</th>
+                    <th>Total PCS</th>
+                    <th>Total Berat Jadi (KG)</th>
+                    <th>Total Berat Bruto (KG)</th>
+                    <th>Total Berat Netto (KG)</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($cwSummary['rows'] as $cwRow)
+                    <tr>
+                        <td class="text-left bold">{{ $cwRow['label'] }}</td>
+                        <td class="text-center mono">{{ number_format($cwRow['total_pcs']) }}</td>
+                        <td class="text-right mono">{{ number_format($cwRow['total_berat_jadi'], 2) }}</td>
+                        <td class="text-right mono">{{ number_format($cwRow['total_bruto'], 2) }}</td>
+                        <td class="text-right mono">{{ number_format($cwRow['total_netto'], 2) }}</td>
+                    </tr>
+                @empty
+                    <tr>
+                        <td colspan="5" class="text-center">Tidak ada item dengan data kategori &amp; berat valid untuk dihitung.</td>
+                    </tr>
+                @endforelse
+            </tbody>
+            @if(!empty($cwSummary['rows']))
+                <tfoot>
+                    <tr class="row-total">
+                        <td class="text-right">{{ $cwSummary['is_incomplete'] ? 'TOTAL ITEM VALID (PARSIAL)' : 'TOTAL' }}</td>
+                        <td class="text-center mono">{{ number_format($cwSummary['totals']['total_pcs']) }}</td>
+                        <td class="text-right mono">{{ number_format($cwSummary['totals']['total_berat_jadi'], 2) }}</td>
+                        <td class="text-right mono">{{ number_format($cwSummary['totals']['total_bruto'], 2) }}</td>
+                        <td class="text-right mono">{{ number_format($cwSummary['totals']['total_netto'], 2) }}</td>
+                    </tr>
+                </tfoot>
+            @endif
+        </table>
+
+        <div class="summary-meta-box">
+            <div>
+                <strong>ESTIMASI KEBUTUHAN TUANGAN:</strong>
+                <strong class="mono">{{ $cwSummary['casting_estimate']['range_label'] }}</strong>
+                <span style="color: #334155;">(Asumsi kapasitas 1 tuangan = 180–200 kg; estimasi perencanaan, bukan jumlah tuangan aktual{{ $cwSummary['is_incomplete'] ? '; hanya mencakup item valid' : '' }}).</span>
+            </div>
+        </div>
+
+        @if($cwSummary['is_incomplete'])
+            <div class="summary-incomplete-box">
+                <strong>ESTIMASI BELUM LENGKAP:</strong>
+                {{ $cwSummary['problematic_count'] }} item bermasalah ({{ implode(', ', $cwSummary['incomplete_reasons']) }}) tidak dimasukkan ke subtotal berat bruto/netto maupun estimasi kebutuhan tuangan.
+            </div>
+        @endif
 
         <!-- BAGIAN D: CATATAN DAN TANDA TANGAN -->
         <div class="notes-box">

@@ -158,12 +158,19 @@ class LayerControlReportController extends Controller
 
     public function print(LostWaxLayerControlReport $report): View
     {
-        $report->load(['items', 'layers', 'confirmer']);
+        $report->load([
+            'items.tree.allocations.printOrderLine.productionPlan',
+            'items.tree.printOrderLine.productionPlan',
+            'layers',
+            'confirmer',
+        ]);
         $snapshotData = $this->reportService->buildSnapshotDisplayData($report);
+        $compositionWeightSummary = $this->reportService->buildProductCompositionWeightSummary($report);
 
         return view('lost-wax.layer-control-reports.print', [
             'report' => $report,
             'snapshotData' => $snapshotData,
+            'compositionWeightSummary' => $compositionWeightSummary,
         ]);
     }
 }

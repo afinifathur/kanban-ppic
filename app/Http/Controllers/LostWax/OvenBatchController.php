@@ -157,12 +157,14 @@ class OvenBatchController extends Controller
 
     public function print(LostWaxOvenBatch $batch): View
     {
-        $batch->load(['reports', 'items', 'confirmer', 'canceller']);
+        $batch->load(['reports', 'items.tree.printOrderLine.productionPlan', 'confirmer', 'canceller']);
         $snapshotData = $this->ovenBatchService->buildSnapshotDisplayData($batch);
+        $weightSummary = $this->ovenBatchService->buildPrintWeightSummary($batch);
 
         return view('lost-wax.oven-batches.print', [
             'batch' => $batch,
             'snapshotData' => $snapshotData,
+            'weightSummary' => $weightSummary,
         ]);
     }
 }

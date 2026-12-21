@@ -533,7 +533,7 @@ class PrintOrderController extends Controller
     public function print(\App\Models\LostWaxPrintOrder $printOrder)
     {
         $this->authorizePrintOrder($printOrder);
-        $printOrder->load(['creator', 'lines']);
+        $printOrder->load(['creator', 'lines.productionPlan']);
 
         // Continuation print: only lines with remaining outstanding quantity are printed.
         $printableLines = $printOrder->lines->filter(function ($line) {

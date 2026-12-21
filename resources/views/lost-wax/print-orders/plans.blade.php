@@ -7,28 +7,56 @@
             <p class="text-gray-500 text-[10px]">Pilih rencana produksi untuk diterbitkan menjadi Perintah Cetak Lilin</p>
         </div>
         @if(($activeTab ?? 'plans') === 'plans')
-        <div id="selection-summary-bar" title="Total dihitung dari item yang dicentang (mencakup seluruh halaman pagination)"
-            class="flex items-stretch divide-x divide-slate-200 bg-white border border-slate-200 rounded-lg shadow-sm shrink-0">
-            <div class="flex items-center gap-2 px-3 py-1.5">
-                <span class="text-blue-500 text-sm" aria-hidden="true"><i class="fas fa-check-square"></i></span>
-                <div class="text-right leading-tight">
-                    <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Item Terpilih</div>
-                    <div id="summary-count" class="text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 item</div>
+        <div class="flex flex-col items-end gap-1 shrink-0">
+            <div id="selection-summary-bar" title="Total dihitung dari item yang dicentang (mencakup seluruh halaman pagination)"
+                class="flex flex-wrap items-stretch divide-x divide-slate-200 bg-white border border-slate-200 rounded-lg shadow-sm shrink-0">
+                <div class="flex items-center gap-2 px-2.5 py-1.5">
+                    <span class="text-blue-500 text-sm" aria-hidden="true"><i class="fas fa-check-square"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Item Terpilih</div>
+                        <div id="summary-count" class="text-xs sm:text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 item</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5">
+                    <span class="text-indigo-500 text-sm" aria-hidden="true"><i class="fas fa-cubes"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Qty (PCS)</div>
+                        <div id="summary-qty" class="text-xs sm:text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 pcs</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5">
+                    <span class="text-emerald-500 text-sm" aria-hidden="true"><i class="fas fa-weight-hanging"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Berat Jadi (KG)</div>
+                        <div id="summary-weight" class="text-xs sm:text-sm font-bold text-emerald-600 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 bg-amber-50/40">
+                    <span class="text-amber-600 text-sm" aria-hidden="true"><i class="fas fa-fire"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-amber-700 uppercase tracking-wider whitespace-nowrap">Total Berat Bruto (KG)</div>
+                        <div id="summary-bruto-weight" class="text-xs sm:text-sm font-bold text-amber-700 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 bg-sky-50/40">
+                    <span class="text-sky-600 text-sm" aria-hidden="true"><i class="fas fa-balance-scale"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-sky-700 uppercase tracking-wider whitespace-nowrap">Total Berat Netto (KG)</div>
+                        <div id="summary-netto-weight" class="text-xs sm:text-sm font-bold text-sky-700 whitespace-nowrap" aria-live="polite">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 bg-rose-50/40">
+                    <span class="text-rose-600 text-sm" aria-hidden="true"><i class="fas fa-fill-drip"></i></span>
+                    <div class="text-right leading-tight">
+                        <div class="text-[9px] font-bold text-rose-700 uppercase tracking-wider whitespace-nowrap">Estimasi Tuangan</div>
+                        <div id="summary-tuangan" class="text-xs sm:text-sm font-bold text-rose-700 whitespace-nowrap" aria-live="polite">0 tuangan</div>
+                        <div class="text-[8px] text-slate-400 whitespace-nowrap">(180–200 kg/tuangan)</div>
+                    </div>
                 </div>
             </div>
-            <div class="flex items-center gap-2 px-3 py-1.5">
-                <span class="text-indigo-500 text-sm" aria-hidden="true"><i class="fas fa-cubes"></i></span>
-                <div class="text-right leading-tight">
-                    <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Qty (PCS)</div>
-                    <div id="summary-qty" class="text-sm font-bold text-slate-800 whitespace-nowrap" aria-live="polite">0 pcs</div>
-                </div>
-            </div>
-            <div class="flex items-center gap-2 px-3 py-1.5">
-                <span class="text-emerald-500 text-sm" aria-hidden="true"><i class="fas fa-weight-hanging"></i></span>
-                <div class="text-right leading-tight">
-                    <div class="text-[9px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">Total Berat (KG)</div>
-                    <div id="summary-weight" class="text-sm font-bold text-emerald-600 whitespace-nowrap" aria-live="polite">0 kg</div>
-                </div>
+            <div id="summary-incomplete-badge" class="hidden text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-2 py-0.5 flex items-center gap-1.5" aria-live="polite">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span id="summary-incomplete-text">ESTIMASI BELUM LENGKAP</span>
             </div>
         </div>
         @endif
@@ -37,7 +65,8 @@
 
 @section('content')
     @php
-        $selectionStorageKey = 'lost-wax-print-orders-selection-'.auth()->id().'-'.(auth()->user()->product_scope ?: 'all');
+        $selectionStorageKey = 'lost-wax-print-orders-selection-v2-'.auth()->id().'-'.(auth()->user()->product_scope ?: 'all');
+        $legacySelectionStorageKey = 'lost-wax-print-orders-selection-'.auth()->id().'-'.(auth()->user()->product_scope ?: 'all');
     @endphp
 
     <div class="space-y-6">
@@ -141,7 +170,7 @@
                                         <td class="border border-slate-200 p-3 text-center">
                                             @if(auth()->user()->hasRole('ppic') && auth()->user()->product_scope)
                                                 @if(!$plan->is_closed)
-                                                    <input type="checkbox" value="{{ $plan->id }}" data-qty="{{ max(0, $plan->qty_remaining_scheduled) }}" data-weight="{{ $plan->weight ?? 0 }}" class="plan-checkbox h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500">
+                                                    <input type="checkbox" value="{{ $plan->id }}" data-qty="{{ max(0, $plan->qty_remaining_scheduled) }}" data-weight="{{ $plan->weight !== null ? $plan->weight : '' }}" data-scope="{{ $plan->product_scope ?: 'UNKNOWN' }}" class="plan-checkbox h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500">
                                                 @else
                                                     <span class="text-xs font-bold text-red-600 uppercase tracking-wider bg-red-50 px-2 py-1 rounded border border-red-200">Closed</span>
                                                 @endif
@@ -600,6 +629,7 @@
     </form>
 
     <!-- JS for Selection Logic -->
+    <script src="{{ asset('js/lost-wax-weight-calculator-v1.js') }}"></script>
     <script>
         function submitSingleAction(action, planId, confirmMsg) {
             if (confirm(confirmMsg)) {
@@ -611,6 +641,7 @@
 
         document.addEventListener('DOMContentLoaded', function () {
             const selectionStorageKey = @json($selectionStorageKey);
+            const legacySelectionStorageKey = @json($legacySelectionStorageKey);
             const selectAll = document.getElementById('select-all');
             const checkboxes = Array.from(document.querySelectorAll('.plan-checkbox'));
             const submitBtn = document.getElementById('submit-btn');
@@ -621,24 +652,33 @@
             const summaryCountEl = document.getElementById('summary-count');
             const summaryQtyEl = document.getElementById('summary-qty');
             const summaryWeightEl = document.getElementById('summary-weight');
+            const summaryBrutoWeightEl = document.getElementById('summary-bruto-weight');
+            const summaryNettoWeightEl = document.getElementById('summary-netto-weight');
+            const summaryTuanganEl = document.getElementById('summary-tuangan');
+            const summaryIncompleteBadgeEl = document.getElementById('summary-incomplete-badge');
+            const summaryIncompleteTextEl = document.getElementById('summary-incomplete-text');
             const ordersTabLink = document.querySelector('[data-clear-selection-on-click="true"]');
 
-            function formatQty(value) {
-                return Number(value || 0).toLocaleString('en-US');
+            const calc = window.LostWaxWeightCalculatorV1;
+
+            function extractMetaFromCheckbox(checkbox) {
+                const parsedWeight = calc.parseWeight(checkbox.getAttribute('data-weight'));
+                return {
+                    qty: parseInt(checkbox.getAttribute('data-qty'), 10) || 0,
+                    weight: parsedWeight.weight,
+                    weightStatus: parsedWeight.weightStatus,
+                    scope: calc.normalizeScope(checkbox.getAttribute('data-scope')),
+                };
             }
 
-            function formatWeight(value) {
-                return Number(value || 0).toLocaleString('en-US', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                });
-            }
-
-            // Read persisted selection. Supports both the legacy array-of-ids
-            // format and the current object format ({ id, qty, weight }).
+            // Read persisted selection (v2 includes scope & weightStatus; migrates legacy v1 safely as UNKNOWN without guessing).
             function readStoredSelection() {
                 try {
-                    const parsed = JSON.parse(sessionStorage.getItem(selectionStorageKey) || '[]');
+                    let raw = sessionStorage.getItem(selectionStorageKey);
+                    if (!raw && legacySelectionStorageKey) {
+                        raw = sessionStorage.getItem(legacySelectionStorageKey);
+                    }
+                    const parsed = JSON.parse(raw || '[]');
                     if (!Array.isArray(parsed)) {
                         return { ids: [], meta: {} };
                     }
@@ -652,9 +692,14 @@
                         if (value !== null && typeof value === 'object') {
                             id = parseInt(value.id, 10);
                             if (Number.isInteger(id) && id > 0) {
+                                const parsedWeight = value.weightStatus
+                                    ? { weight: value.weight !== null && value.weight !== undefined ? Number(value.weight) : null, weightStatus: value.weightStatus }
+                                    : calc.parseWeight(value.weight);
                                 meta[id] = {
                                     qty: parseInt(value.qty, 10) || 0,
-                                    weight: parseFloat(value.weight) || 0,
+                                    weight: parsedWeight.weight,
+                                    weightStatus: parsedWeight.weightStatus,
+                                    scope: calc.normalizeScope(value.scope),
                                 };
                             }
                         } else {
@@ -674,16 +719,28 @@
 
             function persistSelection() {
                 const data = Array.from(selectedIds).map(function (id) {
-                    const m = selectedMeta[id] || { qty: 0, weight: 0 };
+                    const m = selectedMeta[id] || { qty: 0, weight: null, weightStatus: 'BERAT TIDAK TERSEDIA', scope: 'UNKNOWN' };
 
-                    return { id: id, qty: m.qty, weight: m.weight };
+                    return {
+                        id: id,
+                        qty: m.qty,
+                        weight: m.weight,
+                        weightStatus: m.weightStatus,
+                        scope: m.scope,
+                    };
                 });
 
                 sessionStorage.setItem(selectionStorageKey, JSON.stringify(data));
+                if (legacySelectionStorageKey) {
+                    sessionStorage.removeItem(legacySelectionStorageKey);
+                }
             }
 
             function clearSelection() {
                 sessionStorage.removeItem(selectionStorageKey);
+                if (legacySelectionStorageKey) {
+                    sessionStorage.removeItem(legacySelectionStorageKey);
+                }
             }
 
             const stored = readStoredSelection();
@@ -695,11 +752,9 @@
                     const planId = parseInt(checkbox.value, 10);
                     checkbox.checked = selectedIds.has(planId);
 
-                    if (checkbox.checked && !selectedMeta[planId]) {
-                        selectedMeta[planId] = {
-                            qty: parseInt(checkbox.getAttribute('data-qty'), 10) || 0,
-                            weight: parseFloat(checkbox.getAttribute('data-weight')) || 0,
-                        };
+                    if (checkbox.checked) {
+                        // Always refresh weight & scope from DOM when visible
+                        selectedMeta[planId] = extractMetaFromCheckbox(checkbox);
                     }
                 });
 
@@ -711,17 +766,10 @@
             }
 
             function syncSummary() {
-                let totalQty = 0;
-                let totalWeight = 0;
-
-                Array.from(selectedIds).forEach(function (id) {
-                    const m = selectedMeta[id];
-                    if (m) {
-                        const qty = m.qty || 0;
-                        totalQty += qty;
-                        totalWeight += qty * (m.weight || 0);
-                    }
+                const items = Array.from(selectedIds).map(function (id) {
+                    return selectedMeta[id] || null;
                 });
+                const summary = calc.computeSummary(items);
 
                 if (selectionSummary) {
                     selectionSummary.textContent = selectedIds.size + ' rencana dipilih';
@@ -737,17 +785,16 @@
                     }
                 }
 
-                if (summaryCountEl) {
-                    summaryCountEl.textContent = selectedIds.size + ' item';
-                }
-
-                if (summaryQtyEl) {
-                    summaryQtyEl.textContent = formatQty(totalQty) + ' pcs';
-                }
-
-                if (summaryWeightEl) {
-                    summaryWeightEl.textContent = formatWeight(totalWeight) + ' kg';
-                }
+                calc.renderSummaryDom(summary, {
+                    countEl: summaryCountEl,
+                    qtyEl: summaryQtyEl,
+                    jadiEl: summaryWeightEl,
+                    brutoEl: summaryBrutoWeightEl,
+                    nettoEl: summaryNettoWeightEl,
+                    tuanganEl: summaryTuanganEl,
+                    incompleteBadgeEl: summaryIncompleteBadgeEl,
+                    incompleteTextEl: summaryIncompleteTextEl,
+                });
             }
 
             function syncHiddenInputs() {
@@ -798,8 +845,8 @@
             }
 
             function persistAndRender() {
-                persistSelection();
                 syncVisibleCheckboxes();
+                persistSelection();
                 syncSummary();
                 syncHiddenInputs();
                 syncSubmitButton();
@@ -811,10 +858,7 @@
 
                 if (checkbox.checked) {
                     selectedIds.add(planId);
-                    selectedMeta[planId] = {
-                        qty: parseInt(checkbox.getAttribute('data-qty'), 10) || 0,
-                        weight: parseFloat(checkbox.getAttribute('data-weight')) || 0,
-                    };
+                    selectedMeta[planId] = extractMetaFromCheckbox(checkbox);
                 } else {
                     selectedIds.delete(planId);
                     delete selectedMeta[planId];
@@ -831,10 +875,7 @@
 
                         if (selectAll.checked) {
                             selectedIds.add(planId);
-                            selectedMeta[planId] = {
-                                qty: parseInt(checkbox.getAttribute('data-qty'), 10) || 0,
-                                weight: parseFloat(checkbox.getAttribute('data-weight')) || 0,
-                            };
+                            selectedMeta[planId] = extractMetaFromCheckbox(checkbox);
                         } else {
                             selectedIds.delete(planId);
                             delete selectedMeta[planId];
