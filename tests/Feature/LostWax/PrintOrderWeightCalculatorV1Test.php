@@ -305,26 +305,24 @@ class PrintOrderWeightCalculatorV1Test extends TestCase
             ->assertSee('QTY<br>PRODUKSI', false)
             ->assertSee('TOTAL<br>BERAT<br>(KG)', false)
             ->assertSee('TOTAL<br>BRUTO<br>(KG)', false)
-            ->assertSee('TOTAL<br>NETTO<br>(KG)', false)
+            ->assertDontSee('TOTAL<br>NETTO<br>(KG)', false)
+            ->assertSee('ISI<br>PER<br>TANJEK', false)
+            ->assertSee('ESTIMASI<br>RANGKAI', false)
             ->assertSee('KD-FL-01')
             ->assertDontSee('PO-999-IGNORE')
-            // Flange row: 0.90, 900.00, 1,080.00, 990.00
+            // Flange row: 0.90, 900.00, 1,080.00
             ->assertSee('0.90')
             ->assertSee('900.00')
             ->assertSee('1,080.00')
-            ->assertSee('990.00')
-            // Flange Besi row: 1.20, 600.00, 720.00, 660.00
+            // Flange Besi row: 1.20, 600.00, 720.00
             ->assertSee('720.00')
-            ->assertSee('660.00')
-            // Fitting row: 1.00, 1,000.00, 1,450.00, 1,100.00
+            // Fitting row: 1.00, 1,000.00, 1,450.00
             ->assertSee('1,450.00')
-            ->assertSee('1,100.00')
-            // TOTAL row: 2,500 qty, 2,500.00 Total Berat, 3,250.00 Total Bruto, 2,750.00 Total Netto
+            // TOTAL row: 2,500 qty, 2,500.00 Total Berat, 3,250.00 Total Bruto
             ->assertSee('TOTAL')
             ->assertSee('2,500')
             ->assertSee('2,500.00')
             ->assertSee('3,250.00')
-            ->assertSee('2,750.00')
             // Signatures & Form Setting Mesin Cetak preserved
             ->assertSee('Operator Cetak Lilin')
             ->assertSee('Supervisor (SPV)')
@@ -372,6 +370,6 @@ class PrintOrderWeightCalculatorV1Test extends TestCase
             ->assertSee('BERAT TIDAK VALID')
             ->assertSee('ESTIMASI BELUM LENGKAP: 3 item bermasalah (1 UNKNOWN, 1 BERAT TIDAK TERSEDIA, 1 BERAT TIDAK VALID)')
             ->assertSee('120.00')
-            ->assertSee('110.00');
+            ->assertDontSee('TOTAL<br>NETTO<br>(KG)', false);
     }
 }

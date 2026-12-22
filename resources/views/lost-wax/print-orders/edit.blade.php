@@ -114,6 +114,8 @@
                                 <th class="border border-slate-200 p-3 text-center">Planned Qty</th>
                                 <th class="border border-slate-200 p-3 text-center">Belum Dijadwalkan (Sisa)</th>
                                 <th class="border border-slate-200 p-3 text-center w-40">Qty Perintah Cetak</th>
+                                <th class="border border-slate-200 p-3 text-center w-36">Isi per Tanjek</th>
+                                <th class="border border-slate-200 p-3 text-center w-32">Estimasi Rangkai</th>
                                 <th class="border border-slate-200 p-3 text-center w-16">Aksi</th>
                             </tr>
                         </thead>
@@ -163,6 +165,23 @@
                                         <div class="warning-text text-[10px] text-amber-600 mt-1 font-semibold hidden">
                                             Over-scheduled!
                                         </div>
+                                    </td>
+                                    <td class="border border-slate-200 p-3 text-center">
+                                        <input type="number" name="items[{{ $index }}][isi_per_tanjek]"
+                                            value="{{ old("items.{$index}.isi_per_tanjek", $line->isi_per_tanjek) }}"
+                                            min="1" step="1" placeholder="-"
+                                            class="isi-tanjek-input w-full bg-white border border-slate-300 rounded px-3 py-1.5 text-sm text-center font-bold text-slate-800 focus:outline-none focus:border-amber-500">
+                                        @error("items.{$index}.isi_per_tanjek")
+                                            <p class="text-red-500 text-[10px] mt-1">{{ $message }}</p>
+                                        @enderror
+                                    </td>
+                                    <td class="border border-slate-200 p-3 text-center font-mono font-bold text-slate-700">
+                                        @php
+                                            $initEstimasi = ($line->isi_per_tanjek && $line->isi_per_tanjek > 0 && $line->qty_ordered > 0)
+                                                ? number_format($line->qty_ordered / $line->isi_per_tanjek, 2, ',', '.')
+                                                : '-';
+                                        @endphp
+                                        <span class="estimasi-rangkai-display">{{ $initEstimasi }}</span>
                                     </td>
                                     <td class="border border-slate-200 p-3 text-center">
                                         <button type="button"
@@ -389,9 +408,41 @@
                 input.addEventListener('input', function () {
                     checkWarning(input);
                     recalcSummary();
+                    updateRowEstimasiRangkai(input.closest('tr'));
                 });
                 checkWarning(input);
+                updateRowEstimasiRangkai(input.closest('tr'));
             });
+
+            document.querySelectorAll('.isi-tanjek-input').forEach(function (input) {
+                input.addEventListener('input', function () {
+                    updateRowEstimasiRangkai(input.closest('tr'));
+                });
+            });
+
+            function updateRowEstimasiRangkai(tr) {
+                if (!tr) return;
+                const qtyEl = tr.querySelector('.qty-input');
+                const isiEl = tr.querySelector('.isi-tanjek-input');
+                const displayEl = tr.querySelector('.estimasi-rangkai-display');
+                if (!qtyEl || !isiEl || !displayEl) return;
+
+                const qty = parseInt(qtyEl.value, 10);
+                const isiRaw = String(isiEl.value || '').trim();
+                const isValidInt = /^\d+$/.test(isiRaw);
+                const isi = isValidInt ? parseInt(isiRaw, 10) : 0;
+
+                if (!Number.isFinite(qty) || qty <= 0 || !isValidInt || isi <= 0) {
+                    displayEl.textContent = '-';
+                    return;
+                }
+
+                const estimasi = qty / isi;
+                displayEl.textContent = estimasi.toLocaleString('id-ID', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                });
+            }
 
             recalcSummary();
 

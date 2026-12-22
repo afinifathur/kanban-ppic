@@ -17,13 +17,17 @@ class PrintOrderController extends Controller
         $isPpic = auth()->user()->hasRole('ppic');
 
         // 1. Datalists for Autocomplete Search
-        $uniqueCodesQuery = \App\Models\ProductionPlan::whereNotNull('code')->where('code', '!=', '');
+        $uniqueCodesQuery = \App\Models\ProductionPlan::where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
+            ->whereNotNull('code')
+            ->where('code', '!=', '');
         if ($isPpic && $scope) {
             $uniqueCodesQuery->where('product_scope', $scope);
         }
         $uniqueCodes = $uniqueCodesQuery->distinct()->orderBy('code')->pluck('code');
 
-        $uniqueCustomersQuery = \App\Models\ProductionPlan::whereNotNull('customer')->where('customer', '!=', '');
+        $uniqueCustomersQuery = \App\Models\ProductionPlan::where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
+            ->whereNotNull('customer')
+            ->where('customer', '!=', '');
         if ($isPpic && $scope) {
             $uniqueCustomersQuery->where('product_scope', $scope);
         }
@@ -31,6 +35,7 @@ class PrintOrderController extends Controller
 
         // 2. Rencana Cetak (Plan Items)
         $plansQuery = \App\Models\ProductionPlan::query()
+            ->where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
             ->withSum(['printOrderLines as qty_scheduled' => function ($query) {
                 $query->whereHas('printOrder', function ($q) {
                     $q->whereIn('status', ['DRAFT', 'ISSUED']);
@@ -115,6 +120,7 @@ class PrintOrderController extends Controller
         $qualityService = app(\App\Services\LostWaxQualityService::class);
 
         $recoveryBaseQuery = \App\Models\ProductionPlan::query()
+            ->where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
             ->whereHas('printOrderLines', function ($q) {
                 $q->whereHas('printOrder', function ($poQ) {
                     $poQ->where('status', '!=', 'CANCELLED');
@@ -256,6 +262,8 @@ class PrintOrderController extends Controller
         }
 
         foreach ($plans as $plan) {
+            $this->ensureLostWaxDomainPlan($plan);
+
             if ($plan->product_scope !== $scope) {
                 abort(403, 'Unauthorized.');
             }
@@ -292,6 +300,7 @@ class PrintOrderController extends Controller
             }
             $planId = $request->input('production_plan_id');
             $plan = \App\Models\ProductionPlan::findOrFail($planId);
+            $this->ensureLostWaxDomainPlan($plan);
             if ($plan->product_scope !== $scope) {
                 abort(403, 'Unauthorized.');
             }
@@ -307,6 +316,7 @@ class PrintOrderController extends Controller
             }
             $planId = $request->input('production_plan_id');
             $plan = \App\Models\ProductionPlan::findOrFail($planId);
+            $this->ensureLostWaxDomainPlan($plan);
             if ($plan->product_scope !== $scope) {
                 abort(403, 'Unauthorized.');
             }
@@ -331,6 +341,7 @@ class PrintOrderController extends Controller
             }
 
             foreach ($plans as $plan) {
+                $this->ensureLostWaxDomainPlan($plan);
                 if ($plan->product_scope !== $scope) {
                     abort(403, 'Unauthorized.');
                 }
@@ -367,10 +378,12 @@ class PrintOrderController extends Controller
             'items' => 'required|array|min:1',
             'items.*.production_plan_id' => 'required|integer|exists:production_plans,id',
             'items.*.qty_ordered' => 'required|integer|min:1',
+            'items.*.isi_per_tanjek' => 'nullable|integer|min:1',
         ]);
 
         foreach ($request->items as $itemData) {
             $plan = \App\Models\ProductionPlan::findOrFail($itemData['production_plan_id']);
+            $this->ensureLostWaxDomainPlan($plan);
             if ($plan->product_scope !== $scope) {
                 abort(403, 'Unauthorized.');
             }
@@ -380,7 +393,7 @@ class PrintOrderController extends Controller
             }
         }
 
-        $printOrder = DB::transaction(function () use ($request) {
+        $printOrder = DB::transaction(function () use ($request, $scope) {
             $order = \App\Models\LostWaxPrintOrder::create([
                 'print_order_number' => $request->print_order_number,
                 'scheduled_date' => $request->scheduled_date,
@@ -389,11 +402,18 @@ class PrintOrderController extends Controller
             ]);
 
             foreach ($request->items as $itemData) {
-                $plan = \App\Models\ProductionPlan::findOrFail($itemData['production_plan_id']);
+                $plan = \App\Models\ProductionPlan::lockForUpdate()->findOrFail($itemData['production_plan_id']);
+                $this->ensureLostWaxDomainPlan($plan);
+                if ($plan->product_scope !== $scope) {
+                    abort(403, 'Unauthorized.');
+                }
 
                 $order->lines()->create([
                     'production_plan_id' => $plan->id,
                     'qty_ordered' => $itemData['qty_ordered'],
+                    'isi_per_tanjek' => (isset($itemData['isi_per_tanjek']) && $itemData['isi_per_tanjek'] !== '')
+                        ? (int) $itemData['isi_per_tanjek']
+                        : null,
                     'code' => $plan->code,
                     'customer' => $plan->customer,
                     'item_name' => $plan->item_name,
@@ -437,6 +457,7 @@ class PrintOrderController extends Controller
         $existingPlanIds = $printOrder->lines->pluck('production_plan_id')->filter()->all();
 
         $availablePlansQuery = \App\Models\ProductionPlan::query()
+            ->where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
             ->where('is_closed', false)
             ->whereNotIn('id', $existingPlanIds);
 
@@ -468,6 +489,7 @@ class PrintOrderController extends Controller
             'items' => 'required|array|min:1',
             'items.*.id' => 'required|exists:lost_wax_print_order_lines,id',
             'items.*.qty_ordered' => 'required|integer|min:1',
+            'items.*.isi_per_tanjek' => 'nullable|integer|min:1',
         ]);
 
         DB::transaction(function () use ($request, $printOrder) {
@@ -478,9 +500,15 @@ class PrintOrderController extends Controller
 
             foreach ($request->items as $itemData) {
                 $line = $printOrder->lines()->findOrFail($itemData['id']);
-                $line->update([
+                $updateData = [
                     'qty_ordered' => $itemData['qty_ordered'],
-                ]);
+                ];
+                if (array_key_exists('isi_per_tanjek', $itemData)) {
+                    $updateData['isi_per_tanjek'] = ($itemData['isi_per_tanjek'] !== null && $itemData['isi_per_tanjek'] !== '')
+                        ? (int) $itemData['isi_per_tanjek']
+                        : null;
+                }
+                $line->update($updateData);
             }
         });
 
@@ -581,6 +609,7 @@ class PrintOrderController extends Controller
         $request->validate([
             'production_plan_id' => 'required|integer|exists:production_plans,id',
             'qty_ordered' => 'required|integer|min:1',
+            'isi_per_tanjek' => 'nullable|integer|min:1',
         ]);
 
         $scope = auth()->user()->product_scope;
@@ -592,6 +621,7 @@ class PrintOrderController extends Controller
 
         $plan = DB::transaction(function () use ($request, $printOrder, $scope) {
             $plan = \App\Models\ProductionPlan::lockForUpdate()->findOrFail($request->production_plan_id);
+            $this->ensureLostWaxDomainPlan($plan);
 
             if ($plan->product_scope !== $scope) {
                 abort(403, 'Unauthorized.');
@@ -613,6 +643,7 @@ class PrintOrderController extends Controller
             $printOrder->lines()->create([
                 'production_plan_id' => $plan->id,
                 'qty_ordered' => $request->qty_ordered,
+                'isi_per_tanjek' => $request->filled('isi_per_tanjek') ? (int) $request->isi_per_tanjek : null,
                 'code' => $plan->code,
                 'customer' => $plan->customer,
                 'item_name' => $plan->item_name,
@@ -716,6 +747,7 @@ class PrintOrderController extends Controller
         ]);
 
         $plan = \App\Models\ProductionPlan::findOrFail($request->production_plan_id);
+        $this->ensureLostWaxDomainPlan($plan);
         if ($plan->product_scope !== $scope) {
             abort(403, 'Unauthorized.');
         }
@@ -750,6 +782,8 @@ class PrintOrderController extends Controller
             abort(403, 'Hanya PPIC owner yang dapat menutup rencana produksi.');
         }
 
+        $this->ensureLostWaxDomainPlan($plan);
+
         if ($plan->product_scope !== $scope) {
             abort(403, 'Unauthorized.');
         }
@@ -779,6 +813,8 @@ class PrintOrderController extends Controller
             abort(403, 'Hanya PPIC owner yang dapat mengubah kuantitas PO.');
         }
 
+        $this->ensureLostWaxDomainPlan($plan);
+
         if ($plan->product_scope !== $scope) {
             abort(403, 'Unauthorized.');
         }
@@ -798,6 +834,13 @@ class PrintOrderController extends Controller
             return redirect()->back()->with('success', 'Data PO untuk rencana '.$plan->code.' berhasil diperbarui.');
         } catch (\Exception $e) {
             return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    protected function ensureLostWaxDomainPlan(\App\Models\ProductionPlan $plan): void
+    {
+        if ($plan->production_domain !== \App\Models\ProductionPlan::DOMAIN_LOST_WAX) {
+            abort(403, 'Production plan bukan berasal dari domain LOST_WAX.');
         }
     }
 

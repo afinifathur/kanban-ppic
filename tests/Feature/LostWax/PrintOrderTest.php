@@ -42,6 +42,7 @@ class PrintOrderTest extends TestCase
             'line_number' => 1,
             'status' => 'planning',
             'product_scope' => 'FLANGE_STAINLESS',
+            'production_domain' => \App\Models\ProductionPlan::DOMAIN_LOST_WAX,
         ], $attributes));
     }
 

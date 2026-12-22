@@ -46,6 +46,7 @@ class LostWaxDefectAndRecoveryTest extends TestCase
             'qty_remaining' => 1200,
             'line_number' => 1,
             'status' => 'planning',
+            'production_domain' => ProductionPlan::DOMAIN_LOST_WAX,
             'is_closed' => false,
         ], $attributes));
     }

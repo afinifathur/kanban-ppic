@@ -24,6 +24,9 @@
         $grandTotalWeight = 0.0;
         $grandTotalBruto = 0.0;
         $grandTotalNetto = 0.0;
+        $totalEstimasiRangkai = 0.0;
+        $validEstimasiCount = 0;
+        $missingEstimasiCount = 0;
         $unknownCount = 0;
         $missingWeightCount = 0;
         $invalidWeightCount = 0;
@@ -70,10 +73,29 @@
                 $problematicCount++;
             }
 
+            $isiPerTanjek = ($line->isi_per_tanjek !== null && (int) $line->isi_per_tanjek > 0)
+                ? (int) $line->isi_per_tanjek
+                : null;
+            $estimasiRangkaiRaw = ($isiPerTanjek !== null && $qtyOrdered > 0)
+                ? ($qtyOrdered / $isiPerTanjek)
+                : null;
+            $estimasiRangkaiDisplay = $estimasiRangkaiRaw !== null
+                ? number_format($estimasiRangkaiRaw, 2, ',', '.')
+                : '-';
+
+            if ($estimasiRangkaiRaw !== null) {
+                $totalEstimasiRangkai += $estimasiRangkaiRaw;
+                $validEstimasiCount++;
+            } else {
+                $missingEstimasiCount++;
+            }
+
             $printRows[] = [
                 'line' => $line,
                 'kode_produksi' => $kodeProduksi,
                 'qty_display' => $qtyDisplay,
+                'isi_per_tanjek' => $isiPerTanjek,
+                'estimasi_rangkai_display' => $estimasiRangkaiDisplay,
                 'has_weight' => $hasWeight,
                 'weight_valid' => $weightValid,
                 'unit_weight' => $unitWeight,
@@ -88,6 +110,10 @@
         if ($unknownCount > 0) $incompleteReasons[] = $unknownCount.' UNKNOWN';
         if ($missingWeightCount > 0) $incompleteReasons[] = $missingWeightCount.' BERAT TIDAK TERSEDIA';
         if ($invalidWeightCount > 0) $incompleteReasons[] = $invalidWeightCount.' BERAT TIDAK VALID';
+
+        $totalEstimasiRangkaiDisplay = $validEstimasiCount === 0
+            ? '-'
+            : number_format($totalEstimasiRangkai, 2, ',', '.').($missingEstimasiCount > 0 ? '*' : '');
     @endphp
     <style>
         .print-form-page {
@@ -289,17 +315,18 @@
                     <table class="form1-table border border-black mb-1.5">
                         <colgroup>
                             <col style="width: 6mm;">
-                            <col style="width: 20mm;">
-                            <col style="width: 35mm;">
-                            <col style="width: 13mm;">
+                            <col style="width: 19mm;">
+                            <col style="width: 31mm;">
+                            <col style="width: 12mm;">
                             <col style="width: 10mm;">
                             <col style="width: 13mm;">
-                            <col style="width: 15mm;">
-                            <col style="width: 15mm;">
-                            <col style="width: 15mm;">
-                            <col style="width: 10mm;">
-                            <col style="width: 8mm;">
+                            <col style="width: 12mm;">
+                            <col style="width: 13mm;">
                             <col style="width: 14mm;">
+                            <col style="width: 14mm;">
+                            <col style="width: 9mm;">
+                            <col style="width: 8mm;">
+                            <col style="width: 13mm;">
                             <col style="width: 10mm;">
                             <col style="width: 10mm;">
                         </colgroup>
@@ -311,9 +338,10 @@
                                 <th class="border border-black">UKURAN</th>
                                 <th class="border border-black">BERAT<br>(KG)</th>
                                 <th class="border border-black">QTY<br>PRODUKSI</th>
+                                <th class="border border-black">ISI<br>PER<br>TANJEK</th>
+                                <th class="border border-black">ESTIMASI<br>RANGKAI</th>
                                 <th class="border border-black">TOTAL<br>BERAT<br>(KG)</th>
                                 <th class="border border-black">TOTAL<br>BRUTO<br>(KG)</th>
-                                <th class="border border-black">TOTAL<br>NETTO<br>(KG)</th>
                                 <th class="border border-black">AISI</th>
                                 <th class="border border-black">LOGO</th>
                                 <th class="border border-black">INIT<br>CUST</th>
@@ -340,19 +368,12 @@
                                     </td>
                                     @php $hasQtyValue = $row['qty_display'] !== null && $row['qty_display'] !== '' && is_numeric($row['qty_display']); @endphp
                                     <td class="border border-black text-center font-bold {{ $hasQtyValue ? 'qty-produksi-filled' : '' }}">{{ $hasQtyValue ? number_format($row['qty_display']) : '' }}</td>
+                                    <td class="border border-black text-center font-mono">{{ $row['isi_per_tanjek'] !== null ? number_format($row['isi_per_tanjek']) : '-' }}</td>
+                                    <td class="border border-black text-right font-mono">{{ $row['estimasi_rangkai_display'] }}</td>
                                     <td class="border border-black text-right font-mono">{{ $row['line_total_weight'] !== null ? number_format(round($row['line_total_weight'], 2), 2) : '-' }}</td>
                                     <td class="border border-black text-right font-mono">
                                         @if($row['line_bruto'] !== null)
                                             {{ number_format(round($row['line_bruto'], 2), 2) }}
-                                        @elseif($row['scope_key'] === 'UNKNOWN')
-                                            <span class="text-[6pt] text-rose-700 font-bold">UNKNOWN</span>
-                                        @else
-                                            -
-                                        @endif
-                                    </td>
-                                    <td class="border border-black text-right font-mono">
-                                        @if($row['line_netto'] !== null)
-                                            {{ number_format(round($row['line_netto'], 2), 2) }}
                                         @elseif($row['scope_key'] === 'UNKNOWN')
                                             <span class="text-[6pt] text-rose-700 font-bold">UNKNOWN</span>
                                         @else
@@ -382,14 +403,16 @@
                                     <td class="border border-black px-1 py-0.5"></td>
                                     <td class="border border-black px-1 py-0.5"></td>
                                     <td class="border border-black px-1 py-0.5"></td>
+                                    <td class="border border-black px-1 py-0.5"></td>
                                 </tr>
                             @endfor
                             <tr class="bg-slate-100 font-extrabold text-[9px]">
                                 <td colspan="5" class="border border-black px-1.5 py-1 text-right uppercase">TOTAL</td>
                                 <td class="border border-black px-1 py-1 text-center"><span>{{ number_format($totalQtyProduksi) }}</span></td>
+                                <td class="border border-black px-1 py-1"></td>
+                                <td class="border border-black px-1 py-1 text-right font-mono">{{ $totalEstimasiRangkaiDisplay }}</td>
                                 <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalWeight, 2), 2) }}</td>
                                 <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalBruto, 2), 2) }}</td>
-                                <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalNetto, 2), 2) }}</td>
                                 <td colspan="5" class="border border-black px-1 py-1"></td>
                             </tr>
                         </tbody>
@@ -590,17 +613,18 @@
                         <table class="form1-table border border-black mb-1.5">
                             <colgroup>
                                 <col style="width: 6mm;">
-                                <col style="width: 20mm;">
-                                <col style="width: 35mm;">
-                                <col style="width: 13mm;">
+                                <col style="width: 19mm;">
+                                <col style="width: 31mm;">
+                                <col style="width: 12mm;">
                                 <col style="width: 10mm;">
                                 <col style="width: 13mm;">
-                                <col style="width: 15mm;">
-                                <col style="width: 15mm;">
-                                <col style="width: 15mm;">
-                                <col style="width: 10mm;">
-                                <col style="width: 8mm;">
+                                <col style="width: 12mm;">
+                                <col style="width: 13mm;">
                                 <col style="width: 14mm;">
+                                <col style="width: 14mm;">
+                                <col style="width: 9mm;">
+                                <col style="width: 8mm;">
+                                <col style="width: 13mm;">
                                 <col style="width: 10mm;">
                                 <col style="width: 10mm;">
                             </colgroup>
@@ -612,9 +636,10 @@
                                     <th class="border border-black">UKURAN</th>
                                     <th class="border border-black">BERAT<br>(KG)</th>
                                     <th class="border border-black">QTY<br>PRODUKSI</th>
+                                    <th class="border border-black">ISI<br>PER<br>TANJEK</th>
+                                    <th class="border border-black">ESTIMASI<br>RANGKAI</th>
                                     <th class="border border-black">TOTAL<br>BERAT<br>(KG)</th>
                                     <th class="border border-black">TOTAL<br>BRUTO<br>(KG)</th>
-                                    <th class="border border-black">TOTAL<br>NETTO<br>(KG)</th>
                                     <th class="border border-black">AISI</th>
                                     <th class="border border-black">LOGO</th>
                                     <th class="border border-black">INIT<br>CUST</th>
@@ -641,19 +666,12 @@
                                         </td>
                                         @php $hasQtyValue = $row['qty_display'] !== null && $row['qty_display'] !== '' && is_numeric($row['qty_display']); @endphp
                                         <td class="border border-black text-center font-bold {{ $hasQtyValue ? 'qty-produksi-filled' : '' }}">{{ $hasQtyValue ? number_format($row['qty_display']) : '' }}</td>
+                                        <td class="border border-black text-center font-mono">{{ $row['isi_per_tanjek'] !== null ? number_format($row['isi_per_tanjek']) : '-' }}</td>
+                                        <td class="border border-black text-right font-mono">{{ $row['estimasi_rangkai_display'] }}</td>
                                         <td class="border border-black text-right font-mono">{{ $row['line_total_weight'] !== null ? number_format(round($row['line_total_weight'], 2), 2) : '-' }}</td>
                                         <td class="border border-black text-right font-mono">
                                             @if($row['line_bruto'] !== null)
                                                 {{ number_format(round($row['line_bruto'], 2), 2) }}
-                                            @elseif($row['scope_key'] === 'UNKNOWN')
-                                                <span class="text-[6pt] text-rose-700 font-bold">UNKNOWN</span>
-                                            @else
-                                                -
-                                            @endif
-                                        </td>
-                                        <td class="border border-black text-right font-mono">
-                                            @if($row['line_netto'] !== null)
-                                                {{ number_format(round($row['line_netto'], 2), 2) }}
                                             @elseif($row['scope_key'] === 'UNKNOWN')
                                                 <span class="text-[6pt] text-rose-700 font-bold">UNKNOWN</span>
                                             @else
@@ -683,14 +701,16 @@
                                         <td class="border border-black px-1 py-0.5"></td>
                                         <td class="border border-black px-1 py-0.5"></td>
                                         <td class="border border-black px-1 py-0.5"></td>
+                                        <td class="border border-black px-1 py-0.5"></td>
                                     </tr>
                                 @endfor
                                 <tr class="bg-slate-100 font-extrabold text-[9px]">
                                     <td colspan="5" class="border border-black px-1.5 py-1 text-right uppercase">TOTAL</td>
                                     <td class="border border-black px-1 py-1 text-center"><span>{{ number_format($totalQtyProduksi) }}</span></td>
+                                    <td class="border border-black px-1 py-1"></td>
+                                    <td class="border border-black px-1 py-1 text-right font-mono">{{ $totalEstimasiRangkaiDisplay }}</td>
                                     <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalWeight, 2), 2) }}</td>
                                     <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalBruto, 2), 2) }}</td>
-                                    <td class="border border-black px-1 py-1 text-right font-mono">{{ number_format(round($grandTotalNetto, 2), 2) }}</td>
                                     <td colspan="5" class="border border-black px-1 py-1"></td>
                                 </tr>
                             </tbody>

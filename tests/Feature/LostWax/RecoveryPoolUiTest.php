@@ -69,6 +69,7 @@ class RecoveryPoolUiTest extends TestCase
             'line_number' => 1,
             'status' => 'planning',
             'product_scope' => 'SS',
+            'production_domain' => ProductionPlan::DOMAIN_LOST_WAX,
             'is_closed' => false,
         ], $attributes));
     }

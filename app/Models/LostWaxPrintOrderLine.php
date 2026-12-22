@@ -10,6 +10,7 @@ class LostWaxPrintOrderLine extends Model
         'lost_wax_print_order_id',
         'production_plan_id',
         'qty_ordered',
+        'isi_per_tanjek',
         'code',
         'customer',
         'item_name',
@@ -32,6 +33,7 @@ class LostWaxPrintOrderLine extends Model
 
     protected $casts = [
         'qty_ordered' => 'integer',
+        'isi_per_tanjek' => 'integer',
         'qty_actual_good' => 'integer',
         'qty_actual_defect' => 'integer',
         'standard_tree_capacity' => 'integer',
