@@ -98,23 +98,75 @@
                     </select>
                 </div>
 
-                {{-- 4. Defect Type Dropdown --}}
-                <div>
-                    <label for="defect_type_id" class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                {{-- 4. Multi-Select Checklist Jenis Cacat --}}
+                @php
+                    $selectedDefectIds = collect($filters['defect_type_ids'] ?? [])->map(fn ($id) => (int) $id)->all();
+                    $selectedDefectCount = count($selectedDefectIds);
+                @endphp
+                <div class="relative" id="defectChecklistWrapper">
+                    <label class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                         <i class="fas fa-bug text-blue-600 mr-1"></i> Jenis Cacat
                     </label>
-                    <select
-                        name="defect_type_id"
-                        id="defect_type_id"
-                        class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 text-xs font-semibold focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-100 outline-none"
+                    <button
+                        type="button"
+                        id="defectChecklistToggle"
+                        class="w-full px-2.5 py-1.5 bg-slate-50 hover:bg-white border border-slate-300 rounded-lg text-slate-900 text-xs font-semibold flex items-center justify-between gap-2 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-100 outline-none"
                     >
-                        <option value="all">Semua Jenis Cacat</option>
-                        @foreach($availableDefectTypes as $type)
-                            <option value="{{ $type->id }}" {{ (string)old('defect_type_id', $filters['defect_type_id']) === (string)$type->id ? 'selected' : '' }}>
-                                {{ $type->name }} ({{ strtoupper($type->department ?? 'ALL') }})
-                            </option>
-                        @endforeach
-                    </select>
+                        <span id="defectChecklistSummary" class="truncate">
+                            {{ $selectedDefectCount > 0 ? $selectedDefectCount . ' Jenis Cacat Dipilih' : 'Semua Jenis Cacat' }}
+                        </span>
+                        <span class="flex items-center gap-1 shrink-0">
+                            <span id="defectSelectedBadge" class="{{ $selectedDefectCount > 0 ? '' : 'hidden' }} px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-black">{{ $selectedDefectCount }}</span>
+                            <i class="fas fa-chevron-down text-[10px] text-slate-400"></i>
+                        </span>
+                    </button>
+
+                    <div
+                        id="defectChecklistPanel"
+                        class="hidden absolute z-40 left-0 right-0 sm:w-80 mt-1 bg-white border border-slate-300 rounded-xl shadow-xl p-2.5 space-y-2"
+                    >
+                        <input
+                            type="text"
+                            id="defectChecklistSearch"
+                            placeholder="Cari nama defect / departemen..."
+                            autocomplete="off"
+                            class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:border-blue-500 outline-none"
+                        >
+
+                        <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 text-[11px]">
+                            <button type="button" id="defectSelectAllBtn" class="font-bold text-blue-600 hover:text-blue-800">
+                                Pilih Semua
+                            </button>
+                            <button type="button" id="defectClearAllBtn" class="font-bold text-rose-600 hover:text-rose-800">
+                                Hapus Pilihan
+                            </button>
+                        </div>
+
+                        <div id="defectChecklistItems" class="max-h-60 overflow-y-auto divide-y divide-slate-100 pr-1">
+                            @forelse($availableDefectTypes as $type)
+                                @php
+                                    $deptLabel = $type->department_label ?? \App\Services\SandCasting\SandCastingQcDefectReportService::DEPARTMENT_DISPLAY_LABELS[(string) $type->department] ?? strtoupper((string) ($type->department ?? 'ALL'));
+                                    $optionLabel = $type->name . ' (' . $deptLabel . ')';
+                                    $isChecked = in_array((int) $type->id, $selectedDefectIds, true);
+                                @endphp
+                                <label
+                                    class="defect-checklist-item flex items-center gap-2 py-1.5 px-1.5 rounded hover:bg-blue-50/70 cursor-pointer text-xs"
+                                    data-search="{{ mb_strtolower($optionLabel) }}"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        name="defect_type_ids[]"
+                                        value="{{ $type->id }}"
+                                        {{ $isChecked ? 'checked' : '' }}
+                                        class="defect-checkbox rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                                    >
+                                    <span class="font-semibold text-slate-800 leading-tight">{{ $optionLabel }}</span>
+                                </label>
+                            @empty
+                                <div class="py-3 text-center text-xs text-slate-400">Tidak ada jenis cacat standar tersedia.</div>
+                            @endforelse
+                        </div>
+                    </div>
                 </div>
 
                 {{-- 5. Search Input --}}
@@ -467,6 +519,76 @@
         fromInput.addEventListener('change', updateDateBounds);
         toInput.addEventListener('change', updateDateBounds);
         updateDateBounds();
+
+        // Multi-select defect checklist controls
+        const wrapper = document.getElementById('defectChecklistWrapper');
+        const toggleBtn = document.getElementById('defectChecklistToggle');
+        const panel = document.getElementById('defectChecklistPanel');
+        const searchInput = document.getElementById('defectChecklistSearch');
+        const summaryEl = document.getElementById('defectChecklistSummary');
+        const badgeEl = document.getElementById('defectSelectedBadge');
+        const selectAllBtn = document.getElementById('defectSelectAllBtn');
+        const clearAllBtn = document.getElementById('defectClearAllBtn');
+
+        function refreshChecklistSummary() {
+            const checkedCount = wrapper ? wrapper.querySelectorAll('.defect-checkbox:checked').length : 0;
+            if (summaryEl) {
+                summaryEl.textContent = checkedCount > 0 ? checkedCount + ' Jenis Cacat Dipilih' : 'Semua Jenis Cacat';
+            }
+            if (badgeEl) {
+                badgeEl.textContent = String(checkedCount);
+                badgeEl.classList.toggle('hidden', checkedCount === 0);
+            }
+        }
+
+        if (toggleBtn && panel) {
+            toggleBtn.addEventListener('click', function () {
+                panel.classList.toggle('hidden');
+                if (!panel.classList.contains('hidden') && searchInput) {
+                    searchInput.focus();
+                }
+            });
+
+            document.addEventListener('click', function (e) {
+                if (wrapper && !wrapper.contains(e.target)) {
+                    panel.classList.add('hidden');
+                }
+            });
+        }
+
+        if (searchInput && wrapper) {
+            searchInput.addEventListener('input', function () {
+                const q = searchInput.value.trim().toLowerCase();
+                wrapper.querySelectorAll('.defect-checklist-item').forEach(function (item) {
+                    const hay = item.getAttribute('data-search') || '';
+                    item.classList.toggle('hidden', q !== '' && !hay.includes(q));
+                });
+            });
+        }
+
+        if (selectAllBtn && wrapper) {
+            selectAllBtn.addEventListener('click', function () {
+                wrapper.querySelectorAll('.defect-checklist-item:not(.hidden) .defect-checkbox').forEach(function (cb) {
+                    cb.checked = true;
+                });
+                refreshChecklistSummary();
+            });
+        }
+
+        if (clearAllBtn && wrapper) {
+            clearAllBtn.addEventListener('click', function () {
+                wrapper.querySelectorAll('.defect-checkbox').forEach(function (cb) {
+                    cb.checked = false;
+                });
+                refreshChecklistSummary();
+            });
+        }
+
+        if (wrapper) {
+            wrapper.querySelectorAll('.defect-checkbox').forEach(function (cb) {
+                cb.addEventListener('change', refreshChecklistSummary);
+            });
+        }
     });
 </script>
 @endsection

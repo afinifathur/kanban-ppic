@@ -35,15 +35,26 @@ class SandCastingQcDefectReportService
         'gudang_jadi' => 'GUDANG JADI',
     ];
 
+    public const DEPARTMENT_DISPLAY_LABELS = [
+        'netto' => 'NETTO',
+        'bubut_od' => 'BUBUT OD',
+        'bubut_cnc' => 'BUBUT CNC',
+        'bor' => 'BOR',
+        'finish' => 'QC',
+        'qc' => 'QC',
+        'gudang_jadi' => 'GUDANG JADI',
+    ];
+
     /**
-     * Get defect types master list applicable for a specific stage or all stages.
-     * Includes compatibility mapping for 'qc' stage to also match defect_types with department = 'finish'.
+     * Get canonical 16 standard defect types applicable for a specific stage or all 6 Sand Casting stages.
+     * Excludes legacy non-canonical categories from the standard filter while keeping historical data readable.
      *
      * @return Collection<int, DefectType>
      */
     public function getDefectTypesForStage(?string $stage = null): Collection
     {
-        $query = DefectType::query()->active()->orderBy('name', 'asc');
+        $deptOrder = array_flip(DefectType::SAND_CASTING_CANONICAL_DEPARTMENTS);
+        $query = DefectType::query()->active();
 
         if ($stage && $stage !== 'all') {
             $canonical = SandCastingStageAuthorizationService::normalizeStage($stage) ?? $stage;
@@ -54,14 +65,40 @@ class SandCastingQcDefectReportService
                 $departments[] = 'finish';
             }
 
-            $query->where(function (Builder $q) use ($departments) {
-                $q->whereIn('department', $departments)
-                    ->orWhereNull('department')
-                    ->orWhere('department', 'all');
-            });
+            $query->whereIn('department', $departments);
+        } else {
+            $query->whereIn('department', DefectType::SAND_CASTING_CANONICAL_DEPARTMENTS);
         }
 
-        return $query->get();
+        $rows = $query->orderBy('id', 'asc')->get();
+
+        $deduped = [];
+        foreach ($rows as $dt) {
+            $canonicalIdx = DefectType::canonicalStandardIndex($dt->name);
+            if ($canonicalIdx === null) {
+                continue;
+            }
+
+            $deptKey = (string) $dt->department;
+            $compositeKey = $deptKey.'#'.$canonicalIdx;
+            if (! isset($deduped[$compositeKey])) {
+                $dt->setAttribute('canonical_order', $canonicalIdx);
+                $dt->setAttribute('department_order', $deptOrder[$deptKey] ?? 99);
+                $dt->setAttribute('department_label', self::DEPARTMENT_DISPLAY_LABELS[$deptKey] ?? strtoupper($deptKey));
+                $deduped[$compositeKey] = $dt;
+            }
+        }
+
+        $sorted = collect(array_values($deduped))->sort(function (DefectType $a, DefectType $b) {
+            $catCmp = ((int) $a->getAttribute('canonical_order')) <=> ((int) $b->getAttribute('canonical_order'));
+            if ($catCmp !== 0) {
+                return $catCmp;
+            }
+
+            return ((int) $a->getAttribute('department_order')) <=> ((int) $b->getAttribute('department_order'));
+        })->values();
+
+        return $sorted;
     }
 
     /**
@@ -108,7 +145,23 @@ class SandCastingQcDefectReportService
         $dateFrom = ! empty($filters['date_from']) ? $filters['date_from'] : Carbon::now()->subDays(29)->toDateString();
         $dateTo = ! empty($filters['date_to']) ? $filters['date_to'] : Carbon::now()->toDateString();
         $selectedStage = ! empty($filters['stage']) ? $filters['stage'] : 'all';
-        $defectTypeId = ! empty($filters['defect_type_id']) && $filters['defect_type_id'] !== 'all' ? (int) $filters['defect_type_id'] : null;
+
+        $defectTypeIds = [];
+        if (! empty($filters['defect_type_ids']) && is_array($filters['defect_type_ids'])) {
+            $defectTypeIds = collect($filters['defect_type_ids'])
+                ->filter(fn ($id) => is_numeric($id) && (int) $id > 0)
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+        }
+        if (! empty($filters['defect_type_id']) && $filters['defect_type_id'] !== 'all' && is_numeric($filters['defect_type_id'])) {
+            $singleId = (int) $filters['defect_type_id'];
+            if ($singleId > 0 && ! in_array($singleId, $defectTypeIds, true)) {
+                $defectTypeIds[] = $singleId;
+            }
+        }
+
         $search = trim((string) ($filters['search'] ?? ''));
 
         if ($dateFrom > $dateTo) {
@@ -167,9 +220,33 @@ class SandCastingQcDefectReportService
                 }
             });
 
-        // Filter by specific defect type ID if selected
-        if ($defectTypeId) {
-            $query->where('defect_type_id', $defectTypeId);
+        // Filter by selected defect_type_id + stage combinations (OR across selected pairs)
+        $selectedDefectLabels = [];
+        if (! empty($defectTypeIds)) {
+            $selectedTypes = DefectType::whereIn('id', $defectTypeIds)->get();
+            if ($selectedTypes->isEmpty()) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $selectedDefectLabels = $selectedTypes->map(function (DefectType $dt) {
+                    $deptLbl = self::DEPARTMENT_DISPLAY_LABELS[(string) $dt->department] ?? strtoupper((string) $dt->department);
+
+                    return "{$dt->name} ({$deptLbl})";
+                })->values()->all();
+
+                $query->where(function (Builder $comboQ) use ($selectedTypes) {
+                    foreach ($selectedTypes as $dt) {
+                        $dept = strtolower(trim((string) $dt->department));
+                        $isCanonicalDept = in_array($dept, DefectType::SAND_CASTING_CANONICAL_DEPARTMENTS, true);
+                        $mappedStage = $dept === 'finish' ? 'qc' : $dept;
+                        $comboQ->orWhere(function (Builder $pairQ) use ($dt, $isCanonicalDept, $mappedStage) {
+                            $pairQ->where('defect_type_id', $dt->id);
+                            if ($isCanonicalDept) {
+                                $pairQ->whereHas('stageExecution', fn (Builder $eq) => $eq->where('stage', $mappedStage));
+                            }
+                        });
+                    }
+                });
+            }
         }
 
         // Order deterministically by verification date desc, execution id desc, defect row id desc
@@ -339,7 +416,9 @@ class SandCastingQcDefectReportService
                 'date_from' => $dateFrom,
                 'date_to' => $dateTo,
                 'stage' => $selectedStage,
-                'defect_type_id' => $defectTypeId,
+                'defect_type_id' => count($defectTypeIds) === 1 ? $defectTypeIds[0] : null,
+                'defect_type_ids' => $defectTypeIds,
+                'selected_defect_labels' => $selectedDefectLabels,
                 'search' => $search,
             ],
             'stages' => self::STAGES,

@@ -37,6 +37,8 @@ class QcDefectReportController extends Controller
                 'date_to' => 'nullable|date_format:Y-m-d',
                 'stage' => 'nullable|string',
                 'defect_type_id' => 'nullable',
+                'defect_type_ids' => 'nullable|array',
+                'defect_type_ids.*' => 'integer|min:1',
                 'search' => 'nullable|string|max:100',
             ]);
         } catch (ValidationException $e) {
@@ -50,9 +52,20 @@ class QcDefectReportController extends Controller
         $dateFrom = $validated['date_from'] ?? $defaultDateFrom;
         $dateTo = $validated['date_to'] ?? $defaultDateTo;
         $stage = $validated['stage'] ?? 'all';
+        $defectTypeIds = collect($validated['defect_type_ids'] ?? [])
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
         $defectTypeId = ! empty($validated['defect_type_id']) && $validated['defect_type_id'] !== 'all'
             ? (int) $validated['defect_type_id']
             : null;
+        if ($defectTypeId !== null && ! in_array($defectTypeId, $defectTypeIds, true)) {
+            $defectTypeIds[] = $defectTypeId;
+        }
+
         $search = $validated['search'] ?? '';
 
         // 1. Stage validation
@@ -90,7 +103,8 @@ class QcDefectReportController extends Controller
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
             'stage' => $stage,
-            'defect_type_id' => $defectTypeId,
+            'defect_type_id' => count($defectTypeIds) === 1 ? $defectTypeIds[0] : null,
+            'defect_type_ids' => $defectTypeIds,
             'search' => $search,
         ];
     }
@@ -163,7 +177,10 @@ class QcDefectReportController extends Controller
         $stageName = $activeFilters['stage'] === 'all'
             ? 'SEMUA TAHAPAN'
             : strtoupper(SandCastingQcDefectReportService::STAGE_LABELS[$activeFilters['stage']] ?? $activeFilters['stage']);
-        $dateLabel = "Periode: {$activeFilters['date_from']} s/d {$activeFilters['date_to']} | Tahapan: {$stageName} | Sumber: Verifikasi QC (CONFIRMED)";
+        $defectFilterText = ! empty($activeFilters['selected_defect_labels'])
+            ? implode(', ', $activeFilters['selected_defect_labels'])
+            : 'Semua Jenis Cacat';
+        $dateLabel = "Periode: {$activeFilters['date_from']} s/d {$activeFilters['date_to']} | Tahapan: {$stageName} | Jenis Cacat: {$defectFilterText} | Sumber: Verifikasi QC (CONFIRMED)";
         $sheet->setCellValue('A2', $dateLabel);
         $sheet->getStyle('A2')->getFont()->setSize(10)->setItalic(true);
         $sheet->getStyle('A2')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);

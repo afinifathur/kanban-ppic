@@ -110,24 +110,21 @@ class QcDefectVerificationTest extends TestCase
             'email' => 'regular@peroniks.com',
         ]);
 
-        // Defect Types for testing
-        $this->defectPorosity = DefectType::create([
-            'name' => 'Porosity',
+        // Defect Types for testing (canonical standard categories)
+        $this->defectPorosity = DefectType::firstOrCreate([
+            'name' => 'KEROPOS',
             'department' => 'netto',
-            'is_active' => true,
-        ]);
+        ], ['is_active' => true]);
 
-        $this->defectRetak = DefectType::create([
-            'name' => 'Retak',
+        $this->defectRetak = DefectType::firstOrCreate([
+            'name' => 'RETAK',
             'department' => 'netto',
-            'is_active' => true,
-        ]);
+        ], ['is_active' => true]);
 
-        $this->defectDimensi = DefectType::create([
-            'name' => 'Dimensi Tidak Sesuai',
+        $this->defectDimensi = DefectType::firstOrCreate([
+            'name' => 'TEBAL BLONG',
             'department' => 'bubut_cnc',
-            'is_active' => true,
-        ]);
+        ], ['is_active' => true]);
 
         $this->executionService = new SandCastingStageExecutionService;
         $this->queryService = new SandCastingProductionFloorQueryService;
@@ -955,9 +952,10 @@ class QcDefectVerificationTest extends TestCase
      */
     public function test_16_stage_qc_defect_types_sync_with_finish_master_data_and_report_readability(): void
     {
-        $finishDefect = DefectType::create([
-            'name' => 'KEROPOS (FINISH)',
+        $finishDefect = DefectType::firstOrCreate([
+            'name' => 'KEROPOS',
             'department' => 'finish',
+        ], [
             'is_active' => true,
         ]);
 
@@ -1005,7 +1003,7 @@ class QcDefectVerificationTest extends TestCase
         ], $this->adminQc);
 
         $this->assertSame(4, $reportData['summary']['total_defect_pcs']);
-        $this->assertTrue(collect($reportData['all_records'])->contains('defect_name', 'KEROPOS (FINISH)'));
+        $this->assertTrue(collect($reportData['all_records'])->contains('defect_name', 'KEROPOS'));
     }
 
     /**

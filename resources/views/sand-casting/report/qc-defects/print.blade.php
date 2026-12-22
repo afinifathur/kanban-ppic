@@ -16,7 +16,7 @@
 
         body {
             font-family: Arial, Helvetica, sans-serif;
-            font-size: 8.5px;
+            font-size: 7.5pt;
             color: #0f172a;
             margin: 0;
             padding: 0;
@@ -39,17 +39,17 @@
 
         .no-print-title {
             font-weight: bold;
-            font-size: 11px;
+            font-size: 11pt;
             color: #f8fafc;
         }
 
         .btn {
             display: inline-block;
-            padding: 5px 12px;
+            padding: 6px 14px;
             border-radius: 4px;
             text-decoration: none;
             font-weight: bold;
-            font-size: 10px;
+            font-size: 10pt;
             cursor: pointer;
             border: none;
         }
@@ -74,22 +74,22 @@
         /* Document Corporate Header */
         .header {
             text-align: left;
-            border-bottom: 1.5px solid #0f172a;
+            border-bottom: 2px solid #0f172a;
             padding-bottom: 6px;
-            margin-bottom: 8px;
+            margin-bottom: 10px;
         }
 
         .company-name {
-            font-size: 9px;
+            font-size: 8pt;
             font-weight: 700;
             color: #475569;
             text-transform: uppercase;
-            letter-spacing: 0.08em;
+            letter-spacing: 0.06em;
             margin: 0 0 2px 0;
         }
 
         .report-title {
-            font-size: 13px;
+            font-size: 12pt;
             font-weight: 800;
             color: #0f172a;
             letter-spacing: -0.01em;
@@ -98,21 +98,24 @@
         }
 
         .meta-strip {
-            font-size: 7.5px;
+            font-size: 7pt;
             color: #334155;
             background: #f8fafc;
             padding: 3px 6px;
             border: 0.5px solid #cbd5e1;
             border-radius: 2px;
-            margin-top: 4px;
+            margin-top: 3px;
             line-height: 1.3;
+            word-wrap: break-word;
+            overflow-wrap: break-word;
         }
 
         /* KPI Box */
         .kpi-table {
             width: 100%;
+            table-layout: fixed;
             border-collapse: collapse;
-            margin-bottom: 10px;
+            margin-bottom: 8px;
         }
 
         .kpi-table th, .kpi-table td {
@@ -123,14 +126,14 @@
 
         .kpi-table th {
             background: #f1f5f9 !important;
-            font-size: 7.5px;
+            font-size: 6.5pt;
             font-weight: bold;
             color: #475569;
             text-transform: uppercase;
         }
 
         .kpi-table td {
-            font-size: 10px;
+            font-size: 9pt;
             font-weight: 800;
             font-family: 'Courier New', Courier, monospace;
             color: #0f172a;
@@ -138,11 +141,11 @@
 
         /* Section Headings */
         .section-title {
-            font-size: 8.5px;
+            font-size: 9pt;
             font-weight: 800;
             color: #0f172a;
             text-transform: uppercase;
-            margin: 8px 0 4px 0;
+            margin: 7px 0 3px 0;
             border-left: 3px solid #2563eb;
             padding-left: 5px;
         }
@@ -150,23 +153,31 @@
         /* Tables */
         .report-table {
             width: 100%;
+            table-layout: fixed;
             border-collapse: collapse;
-            font-size: 7.5px;
-            margin-bottom: 10px;
+            font-size: 7.5pt;
+            margin-bottom: 8px;
         }
 
         .report-table th, .report-table td {
             border: 0.5px solid #64748b;
             padding: 2.5px 3.5px;
             vertical-align: middle;
-            line-height: 1.15;
+            line-height: 1.2;
+            overflow-wrap: anywhere;
+            word-wrap: break-word;
         }
 
         .report-table th {
             background: #0f172a !important;
             color: #ffffff !important;
+            font-size: 8pt;
             font-weight: 800;
             text-align: center;
+        }
+
+        .report-table td {
+            font-size: 7.5pt;
         }
 
         .report-table tbody tr:nth-child(even) {
@@ -179,24 +190,52 @@
         .report-table td.bold { font-weight: bold; }
         .report-table td.mono { font-family: 'Courier New', Courier, monospace; }
 
+        .nowrap-cell {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            overflow-wrap: normal !important;
+            word-wrap: normal !important;
+        }
+
+        .item-name-clamp {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            line-height: 1.25;
+        }
+
+        .customer-sub {
+            font-size: 6.5pt;
+            color: #475569;
+            margin-top: 1px;
+            line-height: 1.15;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
         .report-table tfoot td {
             background: #e2e8f0 !important;
             font-weight: 800;
+            font-size: 7.5pt;
             border-top: 1px solid #0f172a;
         }
 
         .badge-stage {
             display: inline-block;
             padding: 1px 3px;
-            font-size: 7px;
+            font-size: 6.5pt;
             font-weight: bold;
             border-radius: 2px;
             border: 0.5px solid #94a3b8;
             background: #f1f5f9 !important;
+            white-space: nowrap;
         }
 
         .notes-text {
-            font-size: 7px;
+            font-size: 6.5pt;
             color: #475569;
             font-style: italic;
             margin-top: 2px;
@@ -232,6 +271,8 @@
             &nbsp;|&nbsp;
             <strong>Tahapan:</strong> {{ $filters['stage'] === 'all' ? 'SEMUA TAHAPAN' : strtoupper($stageLabels[$filters['stage']] ?? $filters['stage']) }}
             &nbsp;|&nbsp;
+            <strong>Jenis Cacat:</strong> {{ ! empty($filters['selected_defect_labels']) ? implode(', ', $filters['selected_defect_labels']) : 'Semua Jenis Cacat' }}
+            &nbsp;|&nbsp;
             <strong>Status Sumber:</strong> Verifikasi QC (CONFIRMED)
             &nbsp;|&nbsp;
             <strong>Dicetak Oleh:</strong> {{ auth()->user()->name ?? 'System' }} ({{ now()->format('d/m/Y H:i') }})
@@ -244,8 +285,8 @@
             <tr>
                 <th style="width: 20%;">TOTAL DEFECT (PCS)</th>
                 <th style="width: 25%;">ESTIMASI BERAT DEFECT (KG)*</th>
-                <th style="width: 20%;">KTR TERDAMPAK</th>
-                <th style="width: 20%;">JENIS CACAT TERBANYAK</th>
+                <th style="width: 18%;">KTR TERDAMPAK</th>
+                <th style="width: 22%;">JENIS CACAT TERBANYAK</th>
                 <th style="width: 15%;">BEBAS CACAT (0 DEFECT)</th>
             </tr>
         </thead>
@@ -254,27 +295,36 @@
                 <td style="color: #b91c1c;">{{ number_format($summary['total_defect_pcs']) }} PCS</td>
                 <td>{{ number_format($summary['total_estimated_kg'], 2) }} KG</td>
                 <td>{{ number_format($summary['affected_ktr_count']) }} KTR</td>
-                <td style="font-family: inherit; font-size: 8.5px;">{{ $summary['top_defect_type'] }}</td>
+                <td style="font-family: inherit; font-size: 9pt;">{{ $summary['top_defect_type'] }}</td>
                 <td style="color: #047857;">{{ number_format($summary['zero_defect_ktr_count']) }} KTR</td>
             </tr>
         </tbody>
     </table>
-    <div class="notes-text" style="margin-top: -6px; margin-bottom: 8px;">
-        * Catatan: Metrik utama adalah kuantitas fisik (PCS). Estimasi berat dihitung berdasarkan unit weight master part dan bukan hasil timbangan timbang riil scrap. Coverage data berat: {{ $summary['weight_coverage_pct'] }}%.
+    <div class="notes-text" style="margin-top: -6px; margin-bottom: 10px;">
+        * Catatan: Metrik utama adalah kuantitas fisik (PCS). Estimasi berat dihitung berdasarkan unit weight master part dan bukan hasil timbangan riil scrap. Coverage data berat: {{ $summary['weight_coverage_pct'] }}%.
     </div>
 
     <!-- Section 1: Pareto Summary Table -->
-    <div class="section-title">1. Ringkasan Pareto Defect (Per Jenis Cacat & Tahapan)</div>
+    <div class="section-title">1. Ringkasan Pareto Defect (Per Jenis Cacat &amp; Tahapan)</div>
     <table class="report-table">
+        <colgroup>
+            <col style="width: 5%;">
+            <col style="width: 22%;">
+            <col style="width: 15%;">
+            <col style="width: 15%;">
+            <col style="width: 13%;">
+            <col style="width: 16%;">
+            <col style="width: 14%;">
+        </colgroup>
         <thead>
             <tr>
-                <th style="width: 5%;">No</th>
-                <th style="width: 32%;">Jenis Cacat</th>
-                <th style="width: 15%;">Tahap Produksi</th>
-                <th style="width: 13%;">Jumlah Rusak (PCS)</th>
-                <th style="width: 10%;">Kontribusi (%)</th>
-                <th style="width: 13%;">Estimasi Berat (KG)</th>
-                <th style="width: 12%;">Frekuensi KTR</th>
+                <th>No</th>
+                <th>Jenis Cacat</th>
+                <th>Tahap Produksi</th>
+                <th>Jumlah Rusak (PCS)</th>
+                <th>Kontribusi (%)</th>
+                <th>Estimasi Berat (KG)</th>
+                <th>Frekuensi KTR</th>
             </tr>
         </thead>
         <tbody>
@@ -312,46 +362,49 @@
     <!-- Section 2: Detailed Traceability Table -->
     <div class="section-title" style="page-break-before: auto;">2. Rincian Data Defect QC (Traceability Detail)</div>
     <table class="report-table">
+        <colgroup>
+            <col style="width: 4%;">
+            <col style="width: 10%;">
+            <col style="width: 11%;">
+            <col style="width: 10%;">
+            <col style="width: 26%;">
+            <col style="width: 10%;">
+            <col style="width: 14%;">
+            <col style="width: 7%;">
+            <col style="width: 8%;">
+        </colgroup>
         <thead>
             <tr>
-                <th style="width: 3%;">No</th>
-                <th style="width: 7%;">Tanggal Inspeksi</th>
-                <th style="width: 11%;">KTR (Traveler)</th>
-                <th style="width: 8%;">Heat Number</th>
-                <th style="width: 7%;">Kode Plan</th>
-                <th style="width: 6%;">PO</th>
-                <th style="width: 16%;">Nama Barang & Customer</th>
-                <th style="width: 7%;">Tahapan</th>
-                <th style="width: 11%;">Jenis Cacat</th>
-                <th style="width: 5%;">Qty</th>
-                <th style="width: 6%;">Berat (KG)</th>
-                <th style="width: 7%;">Verifikator</th>
-                <th style="width: 6%;">Catatan</th>
+                <th>No</th>
+                <th>Tanggal Inspeksi</th>
+                <th>Heat Number</th>
+                <th>Kode Plan</th>
+                <th>Nama Barang &amp; Customer</th>
+                <th>Tahapan</th>
+                <th>Jenis Cacat</th>
+                <th>Qty</th>
+                <th>Berat (KG)</th>
             </tr>
         </thead>
         <tbody>
             @forelse($records as $idx => $r)
                 <tr>
                     <td class="center mono">{{ $idx + 1 }}</td>
-                    <td class="center mono">{{ $r['date'] }}</td>
-                    <td class="center mono bold">{{ $r['traveler_number'] }}</td>
-                    <td class="center mono bold">{{ $r['heat_number'] }}</td>
-                    <td class="center mono">{{ $r['production_code'] }}</td>
-                    <td class="center mono">{{ $r['po_number'] }}</td>
+                    <td class="center mono nowrap-cell">{{ $r['date'] }}</td>
+                    <td class="center mono bold nowrap-cell">{{ $r['heat_number'] }}</td>
+                    <td class="center mono nowrap-cell">{{ $r['production_code'] }}</td>
                     <td class="left">
-                        <div class="bold">{{ $r['item_name'] }}</div>
-                        <div style="font-size: 6.5px; color: #64748b;">{{ $r['customer'] }}</div>
+                        <div class="bold item-name-clamp">{{ $r['item_name'] }}</div>
+                        <div class="customer-sub">{{ $r['customer'] }}</div>
                     </td>
                     <td class="center"><span class="badge-stage">{{ $r['stage_label'] }}</span></td>
                     <td class="left bold">{{ $r['defect_name'] }}</td>
                     <td class="right bold mono" style="color: #b91c1c;">{{ number_format($r['qty']) }}</td>
                     <td class="right mono">{{ $r['has_weight'] ? number_format($r['estimated_kg'], 2) : '—' }}</td>
-                    <td class="center">{{ $r['qc_verifier'] }}</td>
-                    <td class="left" style="font-size: 7px; color: #64748b;">{{ $r['notes'] }}</td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="13" class="center" style="padding: 10px; color: #64748b;">
+                    <td colspan="9" class="center" style="padding: 10px; color: #64748b;">
                         Tidak ada data rincian defect QC yang memenuhi filter pencarian.
                     </td>
                 </tr>

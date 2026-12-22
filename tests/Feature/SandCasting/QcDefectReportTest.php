@@ -121,10 +121,10 @@ class QcDefectReportTest extends TestCase
             ['department' => 'COR', 'is_active' => true]
         );
 
-        // Department finish to test qc/finish compatibility
+        // Department finish to test qc/finish compatibility (canonical standard category)
         $this->defectFinish = DefectType::firstOrCreate(
-            ['name' => 'Cacat Ulir Finish'],
-            ['department' => 'finish', 'is_active' => true]
+            ['name' => 'KEROPOS', 'department' => 'finish'],
+            ['is_active' => true]
         );
 
         $this->reportService = app(SandCastingQcDefectReportService::class);
@@ -436,7 +436,7 @@ class QcDefectReportTest extends TestCase
         $res->assertStatus(200);
         $summary = $res->viewData('summary');
         $this->assertSame(4, $summary['total_defect_pcs']);
-        $res->assertSee('Cacat Ulir Finish');
+        $res->assertSee('KEROPOS');
     }
 
     // 6. Exclusion of unconfirmed executions from defect totals

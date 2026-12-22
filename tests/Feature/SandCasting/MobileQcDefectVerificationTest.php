@@ -67,9 +67,9 @@ class MobileQcDefectVerificationTest extends TestCase
         $this->salesUser->assignRole($roleSales);
         $this->salesUser->givePermissionTo($permVis);
 
-        $this->keropos = DefectType::create(['department' => 'netto', 'name' => 'Keropos', 'is_active' => true]);
-        $this->retak = DefectType::create(['department' => 'netto', 'name' => 'Retak', 'is_active' => true]);
-        $this->dimensi = DefectType::create(['department' => 'netto', 'name' => 'Dimensi', 'is_active' => true]);
+        $this->keropos = DefectType::firstOrCreate(['department' => 'netto', 'name' => 'KEROPOS'], ['is_active' => true]);
+        $this->retak = DefectType::firstOrCreate(['department' => 'netto', 'name' => 'RETAK'], ['is_active' => true]);
+        $this->dimensi = DefectType::firstOrCreate(['department' => 'netto', 'name' => 'TEBAL SEBELAH'], ['is_active' => true]);
 
         $this->executionService = app(SandCastingStageExecutionService::class);
     }
@@ -319,7 +319,7 @@ class MobileQcDefectVerificationTest extends TestCase
         $this->executionService->recordDefectQty($execOdA, 2, $this->ppicUser->id);
         $this->executionService->recordDefectQty($execNettoB, 4, $this->ppicUser->id);
 
-        $odType = DefectType::create(['department' => 'bubut_od', 'name' => 'Gores OD', 'is_active' => true]);
+        $odType = DefectType::firstOrCreate(['department' => 'bubut_od', 'name' => 'RUSAK BUBUT'], ['is_active' => true]);
 
         // Lookup KTR A returns both stages independently
         $lookupA = $this->actingAs($this->qcUser)

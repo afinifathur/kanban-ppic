@@ -3972,3 +3972,22 @@ mysqldump: [Warning] Using a password on the command line interface can be insec
 [2026-12-21 17:00:27] [SUCCESS]    SINKRONISASI SELESAI - DATA TERBARU!
 [2026-12-21 17:00:27] [INFO] ============================================
 [2026-12-21 17:00:27] [INFO] 
+[2026-12-22 17:00:01] [INFO] ============================================
+[2026-12-22 17:00:01] [INFO]    PRODUCTION TO LOCAL DB SYNC (KANBAN PPIC) 
+[2026-12-22 17:00:01] [INFO] ============================================
+[2026-12-22 17:00:01] [INFO] 
+[2026-12-22 17:00:01] [INFO] >>> SINKRONISASI DATABASE: kanban_ppic -> kanban-ppic
+[2026-12-22 17:00:01] [INFO] Mengekspor kanban_ppic dari container kanban-ppic-db di server...
+mysqldump: [Warning] Using a password on the command line interface can be insecure.
+[2026-12-22 17:00:03] [INFO] Mendownload prod_kanban_ppic_20261222_170001.sql...
+[2026-12-22 17:00:07] [INFO] Menginput data ke MySQL Lokal (Laragon) database kanban-ppic...
+[2026-12-22 17:00:07] [INFO] Menjalankan import menggunakan CMD redirection...
+[2026-12-22 17:00:26] [SUCCESS] Sinkronisasi kanban_ppic SELESAI!
+[2026-12-22 17:00:26] [INFO] Membersihkan file temporary di server...
+[2026-12-22 17:00:27] [INFO] 
+[2026-12-22 17:00:27] [INFO] Membersihkan backup lama di lokal ( > 7 hari)...
+[2026-12-22 17:00:27] [INFO] 
+[2026-12-22 17:00:27] [INFO] ============================================
+[2026-12-22 17:00:27] [SUCCESS]    SINKRONISASI SELESAI - DATA TERBARU!
+[2026-12-22 17:00:27] [INFO] ============================================
+[2026-12-22 17:00:27] [INFO] 

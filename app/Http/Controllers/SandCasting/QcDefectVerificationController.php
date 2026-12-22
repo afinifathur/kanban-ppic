@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\SandCasting;
 
 use App\Http\Controllers\Controller;
+use App\Models\DefectType;
 use App\Models\SandCastingStageExecution;
 use App\Services\SandCasting\SandCastingProductionFloorQueryService;
 use App\Services\SandCasting\SandCastingStageAuthorizationService;
@@ -157,6 +158,7 @@ class QcDefectVerificationController extends Controller
             ]);
 
             $rawDefects = $validated['defects'] ?? [];
+            $this->assertCanonicalQcDefects($execution, $rawDefects);
 
             // 4. State machine execution: QC Inspector verifies defect classification breakdown
             $confirmedExecution = $this->executionService->verifyQcBreakdown(
@@ -279,6 +281,8 @@ class QcDefectVerificationController extends Controller
                 'defects.*.qty.required' => 'Kuantitas cacat wajib diisi.',
                 'defects.*.qty.min' => 'Kuantitas cacat minimal 1 PCS.',
             ]);
+
+            $this->assertCanonicalQcDefects($execution, $validated['defects']);
 
             $updatedExecution = $this->executionService->saveQcBreakdownDraft(
                 executionOrId: $execution,
@@ -506,6 +510,7 @@ class QcDefectVerificationController extends Controller
             ]);
 
             $idempotencyKey = $request->header('X-Idempotency-Key') ?? ($validated['idempotency_key'] ?? null);
+            $this->assertCanonicalQcDefects($execution, $validated['defects'] ?? []);
 
             $result = $this->executionService->submitMobileQcClassification(
                 executionOrId: $execution,
@@ -576,6 +581,53 @@ class QcDefectVerificationController extends Controller
             return response()->json(['success' => false, 'message' => 'Terjadi kesalahan sistem saat menyimpan klasifikasi QC.'], 500);
         } catch (Throwable $e) {
             return response()->json(['success' => false, 'message' => 'Terjadi kesalahan sistem saat menyimpan klasifikasi QC.'], 500);
+        }
+    }
+
+    /**
+     * Ensure newly submitted QC defect classifications only use the 16 canonical standard categories
+     * for the execution's department, while preserving existing historical defect_type_ids already attached
+     * to the execution.
+     */
+    protected function assertCanonicalQcDefects(SandCastingStageExecution $execution, array $defects): void
+    {
+        if (empty($defects)) {
+            return;
+        }
+
+        $canonicalStage = SandCastingStageAuthorizationService::normalizeStage($execution->stage) ?? $execution->stage;
+        $allowedDepartments = [$canonicalStage];
+        if ($canonicalStage === 'qc') {
+            $allowedDepartments[] = 'finish';
+        }
+
+        $existingTypeIds = $execution->defects()->pluck('defect_type_id')->map(fn ($id) => (int) $id)->all();
+        $submittedIds = collect($defects)->pluck('defect_type_id')->map(fn ($id) => (int) $id)->filter()->unique()->values()->all();
+        $typesById = DefectType::whereIn('id', $submittedIds)->get()->keyBy('id');
+
+        foreach ($submittedIds as $typeId) {
+            /** @var DefectType|null $dt */
+            $dt = $typesById->get($typeId);
+            if (! $dt) {
+                throw new InvalidArgumentException("Jenis cacat dengan ID {$typeId} tidak ditemukan.");
+            }
+
+            if (in_array($typeId, $existingTypeIds, true)) {
+                continue;
+            }
+
+            if (! $dt->is_active) {
+                throw new InvalidArgumentException("Jenis cacat '{$dt->name}' sudah tidak aktif untuk pencatatan baru.");
+            }
+
+            if (DefectType::canonicalStandardIndex($dt->name) === null) {
+                throw new InvalidArgumentException("Jenis cacat '{$dt->name}' bukan bagian dari 16 kategori standar QC.");
+            }
+
+            $dept = $dt->department;
+            if ($dept !== null && $dept !== 'all' && ! in_array($dept, $allowedDepartments, true)) {
+                throw new InvalidArgumentException("Jenis cacat '{$dt->name}' tidak terdaftar untuk tahap {$canonicalStage}.");
+            }
         }
     }
 }

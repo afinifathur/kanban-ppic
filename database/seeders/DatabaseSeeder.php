@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             FittingDefectTypesSeeder::class,
+            SandCastingDefectTypesSeeder::class,
             QcFittingUserSeeder::class,
             SandCastingSpvUserSeeder::class,
             SandCastingQcUserSeeder::class,

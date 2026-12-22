@@ -1739,14 +1739,29 @@ class SandCastingProductionFloorQueryService
             $departments[] = 'finish';
         }
 
-        return \App\Models\DefectType::where(function ($q) use ($departments) {
+        $rows = \App\Models\DefectType::where(function ($q) use ($departments) {
             $q->whereIn('department', $departments)
                 ->orWhereNull('department')
                 ->orWhere('department', 'all');
         })
             ->active()
-            ->orderBy('name', 'asc')
+            ->orderBy('id', 'asc')
             ->get();
+
+        $byCanonicalIndex = [];
+        foreach ($rows as $dt) {
+            $idx = \App\Models\DefectType::canonicalStandardIndex($dt->name);
+            if ($idx === null) {
+                continue;
+            }
+            if (! isset($byCanonicalIndex[$idx])) {
+                $byCanonicalIndex[$idx] = $dt;
+            }
+        }
+
+        ksort($byCanonicalIndex);
+
+        return new \Illuminate\Database\Eloquent\Collection(array_values($byCanonicalIndex));
     }
 
     /**
