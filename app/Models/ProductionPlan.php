@@ -10,6 +10,10 @@ class ProductionPlan extends Model
 
     public const DOMAIN_SAND_CASTING = 'SAND_CASTING';
 
+    public const ORIGIN_NORMAL = 'NORMAL';
+
+    public const ORIGIN_LEGACY_STOCK = 'LEGACY_STOCK';
+
     protected $fillable = [
         'code',
         'title',
@@ -27,6 +31,7 @@ class ProductionPlan extends Model
         'customer',
         'product_scope',
         'production_domain',
+        'origin_type',
         'status',
         'is_closed',
         'closure_reason',
@@ -67,6 +72,16 @@ class ProductionPlan extends Model
         }
 
         return null;
+    }
+
+    public function scopeNormal($query)
+    {
+        return $query->where('origin_type', self::ORIGIN_NORMAL);
+    }
+
+    public function scopeLegacyStock($query)
+    {
+        return $query->where('origin_type', self::ORIGIN_LEGACY_STOCK);
     }
 
     public function planGroup()

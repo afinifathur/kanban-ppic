@@ -864,6 +864,7 @@
                     $hasVisibleFittingLinks = $fittingMenuUser && \App\Services\Fitting\FittingStageAuthorizationService::canAccessFittingModule($fittingMenuUser) && (
                         (\App\Services\Fitting\FittingStageAuthorizationService::canViewDashboard($fittingMenuUser) && \Illuminate\Support\Facades\Route::has('fitting.dashboard'))
                         || ($fittingAuth->canTransferKitir($fittingMenuUser) && \Illuminate\Support\Facades\Route::has('fitting.transfers.index'))
+                        || ($fittingAuth->canManageLegacyStock($fittingMenuUser) && \Illuminate\Support\Facades\Route::has('fitting.legacy-stock.index'))
                         || (\App\Services\Fitting\FittingStageAuthorizationService::hasFullKanbanVisibility($fittingMenuUser) && \Illuminate\Support\Facades\Route::has('fitting.kanban.index'))
                         || (\App\Services\Fitting\FittingStageAuthorizationService::canViewProductionStatus($fittingMenuUser) && \Illuminate\Support\Facades\Route::has('fitting.production-status.index'))
                         || ($fittingAuth->canRecordDefect($fittingMenuUser) && \Illuminate\Support\Facades\Route::has('fitting.defects.index'))
@@ -907,6 +908,16 @@
                                     title="Transfer Kitir">
                                     <i class="fas fa-exchange-alt w-4 shrink-0 text-center text-xs text-emerald-400 mr-2"></i>
                                     <span class="text-sm sidebar-text">Transfer Kitir</span>
+                                </a>
+                            </li>
+                        @endif
+                        @if($fittingAuth->canManageLegacyStock($fittingMenuUser) && \Illuminate\Support\Facades\Route::has('fitting.legacy-stock.index'))
+                            <li>
+                                <a href="{{ route('fitting.legacy-stock.index') }}"
+                                    class="sidebar-link flex items-center pl-10 pr-6 py-2 hover:bg-slate-800 {{ request()->routeIs('fitting.legacy-stock.*') ? 'text-white font-medium border-l-2 border-amber-500' : 'text-slate-300' }}"
+                                    title="Stok Lama (Legacy)">
+                                    <i class="fas fa-archive w-4 shrink-0 text-center text-xs text-amber-400 mr-2"></i>
+                                    <span class="text-sm sidebar-text">Stok Lama (Legacy)</span>
                                 </a>
                             </li>
                         @endif

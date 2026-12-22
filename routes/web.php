@@ -471,6 +471,18 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/{execution}/reopen', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'reopen'])->name('reopen');
         });
 
+        // Fitting Legacy Stock Registration (Phase 2 — Admin PPIC Fitting + System Admin)
+        Route::prefix('legacy-stock')->name('legacy-stock.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'index'])->name('index');
+            Route::get('/create', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'create'])->name('create');
+            Route::get('/search-plans', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'searchPlans'])->name('search-plans');
+            Route::get('/search-heat', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'searchHeat'])->name('search-heat');
+            Route::post('/', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'store'])->name('store');
+            Route::get('/{legacyStock}', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'show'])->name('show');
+            Route::post('/{legacyStock}/cancel', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'cancel'])->name('cancel');
+            Route::get('/{legacyStock}/print', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'print'])->name('print');
+        });
+
         // Fitting Production Status (Phase 5)
         Route::prefix('production-status')->name('production-status.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Fitting\FittingProductionStatusController::class, 'index'])->name('index');

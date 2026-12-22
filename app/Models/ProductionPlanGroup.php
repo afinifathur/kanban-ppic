@@ -16,6 +16,7 @@ class ProductionPlanGroup extends Model
         'plan_date',
         'production_domain',
         'product_scope',
+        'origin_type',
         'target_delivery_date',
         'notes',
         'active_group_key',
@@ -38,7 +39,8 @@ class ProductionPlanGroup extends Model
         string $planDate,
         string $title,
         string $productionDomain,
-        ?string $productScope
+        ?string $productScope,
+        string $originType = ProductionPlan::ORIGIN_NORMAL
     ): string {
         $payload = [
             $planDate,
@@ -46,6 +48,10 @@ class ProductionPlanGroup extends Model
             $productionDomain,
             $productScope === null ? null : (string) $productScope,
         ];
+
+        if ($originType !== ProductionPlan::ORIGIN_NORMAL) {
+            $payload[] = $originType;
+        }
 
         return hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }

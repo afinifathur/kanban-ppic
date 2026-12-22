@@ -62,6 +62,23 @@
                         <div class="text-xs font-bold text-slate-600">
                             SCOPE: <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-800">{{ $targetGroup->product_scope ?? 'LEGACY' }}</span>
                         </div>
+                        <div class="hidden sm:block h-6 w-px bg-slate-300"></div>
+                        <div class="text-xs font-bold text-slate-600">
+                            TIPE:
+                            @if(($targetGroup->origin_type ?? 'NORMAL') === 'LEGACY_STOCK')
+                                <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">LEGACY_STOCK</span>
+                            @else
+                                <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300">NORMAL</span>
+                            @endif
+                        </div>
+                    @else
+                        <div id="legacyStockWrapper" class="hidden items-center gap-2 pl-2 border-l border-slate-300">
+                            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-xs font-bold text-amber-800">
+                                <input type="checkbox" id="isLegacyStock"
+                                    class="rounded border-amber-400 text-amber-600 focus:ring-amber-500">
+                                <span>Rencana Stok Lama (Legacy Stock)</span>
+                            </label>
+                        </div>
                     @endif
                 </div>
 
@@ -76,6 +93,14 @@
                     class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-lg shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm flex items-center gap-2">
                     <i class="fas fa-save"></i> {{ isset($targetGroup) && $targetGroup ? 'Tambah ke Rencana' : 'Simpan Rencana' }}
                 </button>
+            </div>
+        </div>
+
+        <!-- Legacy Stock Notice (shown only when checkbox is checked) -->
+        <div id="legacyStockNotice" class="hidden mb-4 p-3 bg-amber-50 border-l-4 border-amber-500 text-xs text-amber-900 rounded-r flex items-start gap-2">
+            <i class="fas fa-archive text-amber-600 mt-0.5"></i>
+            <div>
+                <p><strong>Mode Stok Lama (LEGACY_STOCK) Aktif:</strong> Seluruh kode produksi dalam kelompok ini akan dikategorikan sebagai <strong>LEGACY_STOCK</strong>, otomatis tidak masuk ke pool Print Order Lost Wax, dan digunakan sebagai identitas stok lama Production Fitting.</p>
             </div>
         </div>
 
@@ -250,6 +275,10 @@
                 title: planTitle,
                 production_domain: productionDomain
             };
+            const legacyCheckbox = document.getElementById('isLegacyStock');
+            if (legacyCheckbox && productionDomain === 'LOST_WAX') {
+                payload.is_legacy_stock = legacyCheckbox.checked;
+            }
             @if(isset($targetGroup) && $targetGroup)
                 payload.plan_group_id = {{ $targetGroup->id }};
             @endif
@@ -321,6 +350,35 @@
                     saveBtn.innerHTML = '<i class="fas fa-save mr-2"></i> Simpan Rencana';
                 });
         }
+
+        (function initLegacyStockToggle() {
+            const domainSelect = document.getElementById('productionDomain');
+            const wrapper = document.getElementById('legacyStockWrapper');
+            const checkbox = document.getElementById('isLegacyStock');
+            const notice = document.getElementById('legacyStockNotice');
+            if (!domainSelect || !wrapper || !checkbox) return;
+
+            function syncLegacyToggle() {
+                const isLostWax = domainSelect.value === 'LOST_WAX';
+                if (isLostWax) {
+                    wrapper.classList.remove('hidden');
+                    wrapper.classList.add('flex');
+                    checkbox.disabled = false;
+                } else {
+                    wrapper.classList.add('hidden');
+                    wrapper.classList.remove('flex');
+                    checkbox.checked = false;
+                    checkbox.disabled = true;
+                }
+                if (notice) {
+                    notice.classList.toggle('hidden', !(isLostWax && checkbox.checked));
+                }
+            }
+
+            domainSelect.addEventListener('change', syncLegacyToggle);
+            checkbox.addEventListener('change', syncLegacyToggle);
+            syncLegacyToggle();
+        })();
     </script>
 
     <style>

@@ -425,8 +425,14 @@ class PlanController extends Controller
             'date' => 'nullable|date',
             'title' => 'required|string|max:255',
             'production_domain' => 'required|string|in:'.ProductionPlan::DOMAIN_LOST_WAX.','.ProductionPlan::DOMAIN_SAND_CASTING,
+            'is_legacy_stock' => 'nullable|boolean',
+            'origin_type' => 'nullable|string|in:'.ProductionPlan::ORIGIN_NORMAL.','.ProductionPlan::ORIGIN_LEGACY_STOCK,
             'plans' => 'required|array|min:1',
         ]);
+
+        $isLegacyStock = $request->boolean('is_legacy_stock')
+            || strtoupper((string) ($data['origin_type'] ?? '')) === ProductionPlan::ORIGIN_LEGACY_STOCK;
+        $originType = $isLegacyStock ? ProductionPlan::ORIGIN_LEGACY_STOCK : ProductionPlan::ORIGIN_NORMAL;
 
         try {
             $result = $this->planService->createPlanWithItems(
@@ -434,6 +440,7 @@ class PlanController extends Controller
                     'date' => $data['date'] ?? null,
                     'title' => $data['title'],
                     'production_domain' => $data['production_domain'],
+                    'origin_type' => $originType,
                 ],
                 $data['plans'],
                 $user
@@ -511,8 +518,11 @@ class PlanController extends Controller
         // Always force user's own product scope
         $data['product_scope'] = $user->product_scope;
 
-        // Domain lock guard: prevent changing domain if transactions exist or plan is not in planning
+        // Domain lock guard: prevent changing domain if transactions exist, plan is legacy stock, or plan is not in planning
         if (isset($data['production_domain']) && $data['production_domain'] !== $plan->production_domain) {
+            if (($plan->origin_type ?? ProductionPlan::ORIGIN_NORMAL) === ProductionPlan::ORIGIN_LEGACY_STOCK) {
+                return back()->withInput()->with('error', 'Domain produksi rencana Stok Lama (Legacy Stock) tidak dapat diubah.');
+            }
             $hasTransactions = $plan->is_closed
                 || $plan->printOrderLines()->exists()
                 || $plan->castingOrderLines()->exists()

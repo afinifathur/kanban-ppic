@@ -30,6 +30,10 @@ class LostWaxRecoveryService
         return DB::transaction(function () use ($planId, $quantity, $reason, $userId, $scheduledDate) {
             $planModel = ProductionPlan::lockForUpdate()->findOrFail($planId);
 
+            if (($planModel->origin_type ?: ProductionPlan::ORIGIN_NORMAL) !== ProductionPlan::ORIGIN_NORMAL) {
+                throw new InvalidArgumentException("Rencana produksi Stok Lama ({$planModel->code}) tidak dapat dibuatkan SPK Cetak Ulang.");
+            }
+
             if ($planModel->is_closed) {
                 throw new DomainException("Rencana produksi {$planModel->code} sudah ditutup (CLOSED).");
             }
@@ -98,6 +102,10 @@ class LostWaxRecoveryService
         return DB::transaction(function () use ($planId, $reason, $userId) {
             $planModel = ProductionPlan::lockForUpdate()->findOrFail($planId);
 
+            if (($planModel->origin_type ?: ProductionPlan::ORIGIN_NORMAL) !== ProductionPlan::ORIGIN_NORMAL) {
+                throw new InvalidArgumentException("Rencana produksi Stok Lama ({$planModel->code}) tidak dapat ditutup melalui recovery Print Order.");
+            }
+
             if ($planModel->is_closed) {
                 return $planModel; // Idempotent
             }
@@ -129,6 +137,10 @@ class LostWaxRecoveryService
 
         return DB::transaction(function () use ($planId, $poQuantity, $poNumber) {
             $planModel = ProductionPlan::lockForUpdate()->findOrFail($planId);
+
+            if (($planModel->origin_type ?: ProductionPlan::ORIGIN_NORMAL) !== ProductionPlan::ORIGIN_NORMAL) {
+                throw new InvalidArgumentException("Data PO rencana Stok Lama ({$planModel->code}) tidak dapat diubah melalui Print Order.");
+            }
 
             $updates = ['po_quantity' => $poQuantity];
             if ($poNumber !== null) {

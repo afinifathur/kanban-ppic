@@ -12,6 +12,10 @@ class FittingItem extends Model
 
     public const STATUS_CANCELLED = 'CANCELLED';
 
+    public const ORIGIN_LOST_WAX_TRANSFER = 'LOST_WAX_TRANSFER';
+
+    public const ORIGIN_LEGACY_STOCK = 'LEGACY_STOCK';
+
     public const STAGE_NETTO_PF = 'netto_pf';
 
     public const STAGE_KIMIA = 'kimia';
@@ -71,10 +75,13 @@ class FittingItem extends Model
     }
 
     protected $fillable = [
+        'origin_type',
         'fitting_transfer_id',
         'lost_wax_kitir_id',
         'active_kitir_id',
+        'active_legacy_stock_id',
         'lost_wax_casting_result_id',
+        'legacy_stock_id',
         'production_plan_id',
         'traveler_number',
         'heat_number',
@@ -133,6 +140,11 @@ class FittingItem extends Model
     public function productionPlan(): BelongsTo
     {
         return $this->belongsTo(\App\Models\ProductionPlan::class, 'production_plan_id');
+    }
+
+    public function legacyStock(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\FittingLegacyStock::class, 'legacy_stock_id');
     }
 
     public function urgentSetBy(): BelongsTo

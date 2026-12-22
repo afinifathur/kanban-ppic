@@ -35,6 +35,15 @@ class PlanManagementService
 
         $productionDomain = (string) ($header['production_domain'] ?? '');
         $productScope = $user->product_scope ? (string) $user->product_scope : null;
+        $originType = strtoupper(trim((string) ($header['origin_type'] ?? ProductionPlan::ORIGIN_NORMAL)));
+
+        if (! in_array($originType, [ProductionPlan::ORIGIN_NORMAL, ProductionPlan::ORIGIN_LEGACY_STOCK], true)) {
+            throw new InvalidArgumentException('Tipe asal rencana (origin_type) tidak valid.');
+        }
+
+        if ($originType === ProductionPlan::ORIGIN_LEGACY_STOCK && $productionDomain !== ProductionPlan::DOMAIN_LOST_WAX) {
+            throw new InvalidArgumentException('Penanda Stok Lama (Legacy Stock) hanya diperbolehkan untuk domain Lost Wax.');
+        }
 
         $validation = $this->validateBatchRows($rawPlans);
         if (! empty($validation['errors'])) {
@@ -46,10 +55,10 @@ class PlanManagementService
         }
 
         $validatedPlans = $validation['validated'];
-        $activeKey = ProductionPlanGroup::computeActiveGroupKey($planDate, $cleanTitle, $productionDomain, $productScope);
+        $activeKey = ProductionPlanGroup::computeActiveGroupKey($planDate, $cleanTitle, $productionDomain, $productScope, $originType);
 
         try {
-            $result = DB::transaction(function () use ($header, $cleanTitle, $planDate, $productionDomain, $productScope, $activeKey, $validatedPlans, $user) {
+            $result = DB::transaction(function () use ($header, $cleanTitle, $planDate, $productionDomain, $productScope, $originType, $activeKey, $validatedPlans, $user) {
                 $existingActive = ProductionPlanGroup::where('active_group_key', $activeKey)
                     ->lockForUpdate()
                     ->first();
@@ -65,6 +74,7 @@ class PlanManagementService
                     'plan_date' => $planDate,
                     'production_domain' => $productionDomain,
                     'product_scope' => $productScope,
+                    'origin_type' => $originType,
                     'target_delivery_date' => $header['target_delivery_date'] ?? null,
                     'notes' => $header['notes'] ?? null,
                     'active_group_key' => $activeKey,
@@ -238,6 +248,12 @@ class PlanManagementService
                 if ($item->product_scope !== $lockedTarget->product_scope) {
                     throw new InvalidArgumentException("Kode Produksi [{$item->code}] tidak dapat dipindahkan lintas product scope.");
                 }
+
+                $itemOrigin = $item->origin_type ?: ProductionPlan::ORIGIN_NORMAL;
+                $targetOrigin = $lockedTarget->origin_type ?: ProductionPlan::ORIGIN_NORMAL;
+                if ($itemOrigin !== $targetOrigin) {
+                    throw new InvalidArgumentException("Kode Produksi [{$item->code}] tidak dapat dipindahkan lintas tipe kelompok (NORMAL vs LEGACY_STOCK).");
+                }
             }
 
             $batchUuid = (string) Str::uuid();
@@ -313,7 +329,8 @@ class PlanManagementService
                     $planDateStr,
                     $cleanTitle,
                     $locked->production_domain,
-                    $locked->product_scope
+                    $locked->product_scope,
+                    $locked->origin_type ?: ProductionPlan::ORIGIN_NORMAL
                 );
 
                 $conflict = ProductionPlanGroup::where('active_group_key', $newKey)
@@ -512,7 +529,8 @@ class PlanManagementService
                     $planDateStr,
                     $locked->title,
                     $locked->production_domain,
-                    $locked->product_scope
+                    $locked->product_scope,
+                    $locked->origin_type ?: ProductionPlan::ORIGIN_NORMAL
                 );
 
                 $conflict = ProductionPlanGroup::where('active_group_key', $key)
@@ -726,6 +744,7 @@ class PlanManagementService
                 'customer' => $plan['customer'],
                 'product_scope' => $group->product_scope,
                 'production_domain' => $group->production_domain,
+                'origin_type' => $group->origin_type ?: ProductionPlan::ORIGIN_NORMAL,
                 'status' => 'planning',
                 'created_at' => $planTimestamp,
                 'updated_at' => $planTimestamp,

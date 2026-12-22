@@ -415,6 +415,43 @@ class FittingStageAuthorizationService
         throw new AuthorizationException("User '{$user->name}' tidak berwenang mencatat kerusakan produksi Fitting.");
     }
 
+    public function canManageLegacyStock(?User $user): bool
+    {
+        try {
+            $this->authorizeLegacyStock($user);
+
+            return true;
+        } catch (AuthorizationException $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Strictly authorize Legacy Stock Registration operations (Admin PPIC Fitting or System Admin).
+     *
+     * @throws AuthorizationException
+     */
+    public function authorizeLegacyStock(?User $user): void
+    {
+        if (! $user) {
+            throw new AuthorizationException('User belum terautentikasi.');
+        }
+
+        if (self::isReadOnlyObserver($user)) {
+            throw new AuthorizationException('Akun read-only tidak memiliki kewenangan registrasi Stok Lama Fitting.');
+        }
+
+        if (
+            $user->hasRole(self::ROLE_ADMIN_PPIC_FITTING)
+            || strtolower(trim((string) $user->email)) === strtolower(self::EMAIL_ADMIN_PPIC_PF)
+            || self::isFittingSystemAdmin($user)
+        ) {
+            return;
+        }
+
+        throw new AuthorizationException("Akun '{$user->name}' tidak berwenang mengakses modul Legacy Stock Registration.");
+    }
+
     /**
      * Check if user can verify Fitting QC defect types / breakdowns.
      */

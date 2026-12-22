@@ -18,6 +18,7 @@ class PrintOrderController extends Controller
 
         // 1. Datalists for Autocomplete Search
         $uniqueCodesQuery = \App\Models\ProductionPlan::where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
+            ->where('origin_type', \App\Models\ProductionPlan::ORIGIN_NORMAL)
             ->whereNotNull('code')
             ->where('code', '!=', '');
         if ($isPpic && $scope) {
@@ -26,6 +27,7 @@ class PrintOrderController extends Controller
         $uniqueCodes = $uniqueCodesQuery->distinct()->orderBy('code')->pluck('code');
 
         $uniqueCustomersQuery = \App\Models\ProductionPlan::where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
+            ->where('origin_type', \App\Models\ProductionPlan::ORIGIN_NORMAL)
             ->whereNotNull('customer')
             ->where('customer', '!=', '');
         if ($isPpic && $scope) {
@@ -36,6 +38,7 @@ class PrintOrderController extends Controller
         // 2. Rencana Cetak (Plan Items)
         $plansQuery = \App\Models\ProductionPlan::query()
             ->where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
+            ->where('origin_type', \App\Models\ProductionPlan::ORIGIN_NORMAL)
             ->withSum(['printOrderLines as qty_scheduled' => function ($query) {
                 $query->whereHas('printOrder', function ($q) {
                     $q->whereIn('status', ['DRAFT', 'ISSUED']);
@@ -121,6 +124,7 @@ class PrintOrderController extends Controller
 
         $recoveryBaseQuery = \App\Models\ProductionPlan::query()
             ->where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
+            ->where('origin_type', \App\Models\ProductionPlan::ORIGIN_NORMAL)
             ->whereHas('printOrderLines', function ($q) {
                 $q->whereHas('printOrder', function ($poQ) {
                     $poQ->where('status', '!=', 'CANCELLED');
@@ -458,6 +462,7 @@ class PrintOrderController extends Controller
 
         $availablePlansQuery = \App\Models\ProductionPlan::query()
             ->where('production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
+            ->where('origin_type', \App\Models\ProductionPlan::ORIGIN_NORMAL)
             ->where('is_closed', false)
             ->whereNotIn('id', $existingPlanIds);
 
@@ -841,6 +846,11 @@ class PrintOrderController extends Controller
     {
         if ($plan->production_domain !== \App\Models\ProductionPlan::DOMAIN_LOST_WAX) {
             abort(403, 'Production plan bukan berasal dari domain LOST_WAX.');
+        }
+
+        $originType = $plan->origin_type ?: \App\Models\ProductionPlan::ORIGIN_NORMAL;
+        if ($originType !== \App\Models\ProductionPlan::ORIGIN_NORMAL) {
+            abort(403, 'Production plan Stok Lama (LEGACY_STOCK) tidak dapat digunakan dalam modul Print Order Lost Wax.');
         }
     }
 
