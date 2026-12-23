@@ -523,11 +523,14 @@ class FittingProductionStatusTest extends TestCase
         $this->assertEquals(100, $rowReopened['available_good']);
         $this->assertEmpty($rowReopened['kitir_badge']);
 
-        // Cancelled traveler is completely excluded
+        // Cancelled traveler is completely excluded from quantities, while ProductionPlan remains visible as COR
         $item->update(['status' => FittingItem::STATUS_CANCELLED]);
         $dataCancelled = $service->getProductionStatusData(['tab' => 'all'], $this->ppicFitting);
         $rowCancelled = collect($dataCancelled['rows']->items())->firstWhere('production_plan_id', $plan->id);
-        $this->assertNull($rowCancelled);
+        $this->assertNotNull($rowCancelled);
+        $this->assertSame(0, $rowCancelled['kitir_transfer']);
+        $this->assertSame(0, $rowCancelled['pfktr_count']);
+        $this->assertSame('COR', $rowCancelled['initial_stage_badge']);
     }
 
     /**

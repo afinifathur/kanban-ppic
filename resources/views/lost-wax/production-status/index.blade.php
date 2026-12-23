@@ -595,7 +595,15 @@
                                 <td class="compact-td text-center font-mono {{ $row['overall_defect']>0?'text-red-600 font-bold bg-red-50/30':'text-slate-400' }}">{{ $row['overall_defect'] > 0 ? $row['overall_defect'] : '-' }}</td>
                                 
                                 <!-- CTK & R after CTK -->
-                                <td class="compact-td text-center font-mono {{ $row['ctk_display']>0?'cell-layer-active':'text-slate-400' }}">{{ $row['ctk_display'] > 0 ? $row['ctk_display'] : '-' }}</td>
+                                <td class="compact-td text-center font-mono {{ $row['ctk_display']>0?'cell-layer-active':'text-slate-400' }}">
+                                    @if($row['ctk_display'] > 0)
+                                        {{ $row['ctk_display'] }}
+                                    @elseif(($row['initial_stage_badge'] ?? null) === 'CTK')
+                                        <span class="px-1 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-800 border border-amber-300" title="Belum ada Print Order (posisi awal CTK)">CTK</span>
+                                    @else
+                                        -
+                                    @endif
+                                </td>
                                 <td class="compact-td text-center font-mono {{ $row['r_ctk_display']>0?'font-bold text-red-600 bg-red-50/50':'text-slate-400' }}">{{ $row['r_ctk_display'] > 0 ? $row['r_ctk_display'] : '-' }}</td>
                                 
                                 <!-- RGKI & R after RGKI -->
@@ -978,9 +986,14 @@
         function openETDetail(sourceType, sourceId){
             var m=document.getElementById('etDetailModal'),c=document.getElementById('etDetailContent'),t=document.getElementById('modalTitle'),s=document.getElementById('modalSubtitle');
             m.classList.remove('hidden');
-            c.innerHTML='<div class="text-center py-8 text-slate-500"><i class="fas fa-spinner fa-spin text-2xl"></i></div>';
             t.textContent='Detail Kode Produksi';
             s.textContent='';
+            if (!sourceId) {
+                s.textContent = '0 Trees';
+                c.innerHTML = '<p class="text-slate-500 text-sm text-center py-8">Belum ada Print Order / Tree untuk Kode Produksi ini.</p>';
+                return;
+            }
+            c.innerHTML='<div class="text-center py-8 text-slate-500"><i class="fas fa-spinner fa-spin text-2xl"></i></div>';
             var url = '{{ route('lost-wax.production-status.trees') }}';
             if (sourceType === 'legacy_work_order') {
                 url += '?work_order_id=' + sourceId;

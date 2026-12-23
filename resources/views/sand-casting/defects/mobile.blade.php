@@ -19,26 +19,9 @@
 @section('content')
     <div class="max-w-xl mx-auto pb-10 space-y-4">
 
-        <!-- STEP 1: SCAN KTR -->
+        <!-- STEP 1: CARI KTR -->
         <div id="scanSection" class="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-3">
-            <div class="flex items-center justify-between">
-                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">1. Scan QR / Barcode KTR</h2>
-                <button type="button" id="toggleCameraBtn" onclick="toggleCameraScanner()"
-                    class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5">
-                    <i class="fas fa-camera"></i>
-                    <span id="toggleCameraLabel">Buka Kamera</span>
-                </button>
-            </div>
-
-            <div id="cameraStatusMsg" class="hidden text-xs rounded-lg px-3 py-2 border"></div>
-
-            <div id="cameraContainer" class="hidden space-y-2">
-                <div class="relative rounded-xl overflow-hidden bg-slate-950 aspect-[4/3] flex items-center justify-center">
-                    <video id="qrVideo" class="w-full h-full object-cover" autoplay playsinline muted></video>
-                    <div class="pointer-events-none absolute inset-6 border-2 border-amber-400/80 rounded-xl"></div>
-                </div>
-                <p class="text-[11px] text-center text-slate-500">Arahkan kamera ke QR / Barcode nomor KTR pada kitir fisik.</p>
-            </div>
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700">1. Cari KTR</h2>
 
             <form id="manualLookupForm" onsubmit="handleManualLookup(event)" class="flex gap-2">
                 <input type="text" id="manualKtrInput" autocomplete="off" autocapitalize="characters"
@@ -51,6 +34,25 @@
             </form>
 
             <div id="lookupErrorBox" class="hidden rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 font-medium"></div>
+        </div>
+
+        <!-- SCANNER KAMERA -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-3">
+            <button type="button" id="toggleCameraBtn" onclick="toggleCameraScanner()"
+                class="w-full px-3 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center justify-center gap-1.5">
+                <i class="fas fa-camera"></i>
+                <span id="toggleCameraLabel">Buka Kamera</span>
+            </button>
+
+            <div id="cameraStatusMsg" class="hidden text-xs rounded-lg px-3 py-2 border"></div>
+
+            <div id="cameraContainer" class="hidden space-y-2">
+                <div class="relative rounded-xl overflow-hidden bg-slate-950 aspect-[4/3] flex items-center justify-center">
+                    <video id="qrVideo" class="w-full h-full object-cover" autoplay playsinline muted></video>
+                    <div class="pointer-events-none absolute inset-6 border-2 border-amber-400/80 rounded-xl"></div>
+                </div>
+                <p class="text-[11px] text-center text-slate-500">Arahkan kamera ke QR / Barcode nomor KTR pada kitir fisik.</p>
+            </div>
         </div>
 
         <!-- STEP 2 & 3: DETAIL KTR & CHECKPOINTS -->

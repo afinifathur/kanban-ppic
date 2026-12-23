@@ -421,6 +421,7 @@ class ProductionStatusQueryService
                 'wip_before_cor' => $wipBeforeCor,
                 'status' => $prodStatus,
                 'prod_status' => $prodStatus,
+                'initial_stage_badge' => null,
                 'quality_status' => $legacyQualityStatus,
                 'has_anomaly' => $hasAnomaly,
                 'anomaly_message' => implode('; ', $anomalyMsgs),
@@ -454,7 +455,15 @@ class ProductionStatusQueryService
             ');
 
         $planBase = DB::table('production_plans as pp')
-            ->joinSub($lineAgg, 'la', fn ($join) => $join->on('la.production_plan_id', '=', 'pp.id'))
+            ->leftJoinSub($lineAgg, 'la', fn ($join) => $join->on('la.production_plan_id', '=', 'pp.id'))
+            ->where(function ($q) {
+                $q->where('pp.production_domain', \App\Models\ProductionPlan::DOMAIN_LOST_WAX)
+                    ->orWhereNotNull('la.production_plan_id');
+            })
+            ->where(function ($q) {
+                $q->whereRaw("COALESCE(pp.origin_type, 'NORMAL') = ?", [\App\Models\ProductionPlan::ORIGIN_NORMAL])
+                    ->orWhereNotNull('la.production_plan_id');
+            })
             ->select([
                 'pp.id',
                 'pp.title',
@@ -584,10 +593,10 @@ class ProductionStatusQueryService
         foreach ($plans as $plan) {
             $agg = $planAggMap->get($plan->id);
 
-            $qScheduled = (int) $plan->q_scheduled;
-            $qPrintGood = (int) $plan->q_print_good;
-            $qPrintDefect = (int) $plan->q_print_defect;
-            $qExcessClosed = (int) $plan->q_excess_closed;
+            $qScheduled = (int) ($plan->q_scheduled ?? 0);
+            $qPrintGood = (int) ($plan->q_print_good ?? 0);
+            $qPrintDefect = (int) ($plan->q_print_defect ?? 0);
+            $qExcessClosed = (int) ($plan->q_excess_closed ?? 0);
 
             $qActiveTreesGross = (int) ($agg->active_trees_gross ?? 0);
             $qTreeDefect = (int) ($agg->tree_defect_total ?? 0);
@@ -704,6 +713,7 @@ class ProductionStatusQueryService
                 'wip_before_cor' => $wipBeforeCor,
                 'status' => $prodStatus,
                 'prod_status' => $prodStatus,
+                'initial_stage_badge' => ($qScheduled === 0 && $totalDistributed === 0 && ! ($plan->is_closed ?? false)) ? 'CTK' : null,
                 'q_standby' => $qStandby,
                 'q_wip_net' => $qWipNet,
                 'q_final_usable' => $qFinalUsable,

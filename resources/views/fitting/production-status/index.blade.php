@@ -600,7 +600,11 @@
 
                                 {{-- PASOKAN: STATUS KITIR SHORTAGE BADGE --}}
                                 <td class="compact-td text-center border-r border-slate-300">
-                                    @if($r['kitir_badge'] === 'KITIR')
+                                    @if(($r['initial_stage_badge'] ?? null) === 'COR')
+                                        <span class="px-1.5 py-0.5 rounded text-[9.5px] font-black bg-amber-100 text-amber-800 border border-amber-300 inline-block whitespace-nowrap" title="Belum ada Transfer Kitir (posisi awal COR)">
+                                            COR
+                                        </span>
+                                    @elseif($r['kitir_badge'] === 'KITIR')
                                         <span class="px-1.5 py-0.5 rounded text-[9.5px] font-black bg-rose-100 text-rose-800 border border-rose-300 inline-block whitespace-nowrap" title="Kurang pasokan Kitir: {{ $r['shortage'] }} PCS">
                                             KITIR -{{ $r['shortage'] }}
                                         </span>

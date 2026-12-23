@@ -81,9 +81,15 @@ class FittingProductionStatusService
         $page = max(1, (int) ($filters['page'] ?? 1));
 
         // 1. Build base query for ProductionPlans associated with Fitting
+        // Shipment Plan Tracking: include all LOST_WAX + FITTING_STAINLESS plans even before Transfer Kitir,
+        // plus any plan already linked to ACTIVE FittingItem / FittingItemAllocation.
         $baseFittingPlanQuery = ProductionPlan::query()
             ->where(function (Builder $q) {
-                $q->whereHas('fittingItems', fn ($iq) => $iq->where('status', FittingItem::STATUS_ACTIVE))
+                $q->where(function (Builder $fq) {
+                    $fq->where('production_domain', ProductionPlan::DOMAIN_LOST_WAX)
+                        ->where('product_scope', 'FITTING_STAINLESS');
+                })
+                    ->orWhereHas('fittingItems', fn ($iq) => $iq->where('status', FittingItem::STATUS_ACTIVE))
                     ->orWhereHas('fittingItemAllocations.fittingItem', fn ($iq) => $iq->where('status', FittingItem::STATUS_ACTIVE));
             });
 
@@ -443,6 +449,7 @@ class FittingProductionStatusService
             'available_good' => $availableGood,
             'shortage' => $shortage,
             'kitir_badge' => $kitirBadge,
+            'initial_stage_badge' => ($totalTransferred === 0 && ! $hasActiveTravelers) ? 'COR' : null,
             'wip_netto' => $totalWip[FittingItem::STAGE_NETTO_PF],
             'r_netto' => $totalDefects[FittingItem::STAGE_NETTO_PF],
             'wip_kimia' => $totalWip[FittingItem::STAGE_KIMIA],

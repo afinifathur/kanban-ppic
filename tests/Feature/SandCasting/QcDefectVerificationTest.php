@@ -1003,7 +1003,7 @@ class QcDefectVerificationTest extends TestCase
         ], $this->adminQc);
 
         $this->assertSame(4, $reportData['summary']['total_defect_pcs']);
-        $this->assertTrue(collect($reportData['all_records'])->contains('defect_name', 'KEROPOS'));
+        $this->assertTrue(collect($reportData['all_records'])->contains('defect_name', 'KEROPOS (FINISH)'));
     }
 
     /**
