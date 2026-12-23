@@ -88,6 +88,9 @@
         <a href="{{ route('fitting.legacy-stock.show', $stock) }}" class="bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs px-3 py-2 rounded-lg transition flex items-center gap-1.5">
             <i class="fas fa-arrow-left"></i> Detail Stok
         </a>
+        <a href="{{ route('fitting.legacy-stock.print-sticker', $stock) }}" target="_blank" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-3 py-2 rounded-lg transition flex items-center gap-1.5">
+            <i class="fas fa-tag"></i> Cetak Stiker Keranjang
+        </a>
         <button type="button" onclick="window.print()" class="bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs px-4 py-2 rounded-lg transition flex items-center gap-1.5 shadow">
             <i class="fas fa-print"></i> Cetak Kitir (A4 Landscape)
         </button>

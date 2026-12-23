@@ -363,17 +363,16 @@
 
     // Initialize Chart.js instances
     function initCharts(data) {
-        // 1. Throughput Chart (Zone 1) - Stacked by Line 1-4 + Defect Rate Line
+        // 1. Throughput Chart (Zone 1) - Stacked by Customer Category (LOCAL, EXPORT, UNKNOWN / UNVERIFIED) + Defect Rate Line
         const throughputCanvas = document.getElementById('chartThroughput');
         if (throughputCanvas && (data.zone_1 || DASHBOARD_CONFIG.zone === '1' || DASHBOARD_CONFIG.zone === 'all')) {
             const rawStages = (data.zone_1 && data.zone_1.stages) ? data.zone_1.stages : ((data.zone_1 && data.zone_1.daily_throughput_stages) ? data.zone_1.daily_throughput_stages : []);
             const stages = rawStages;
             const labels = stages.map(s => s.label);
             const totalKgData = stages.map(s => Number(s.good_kg ?? 0));
-            const line1KgData = stages.map(s => Number(s.lines?.[1]?.kg ?? s.line_breakdown?.[1]?.kg ?? 0));
-            const line2KgData = stages.map(s => Number(s.lines?.[2]?.kg ?? s.line_breakdown?.[2]?.kg ?? 0));
-            const line3KgData = stages.map(s => Number(s.lines?.[3]?.kg ?? s.line_breakdown?.[3]?.kg ?? 0));
-            const line4KgData = stages.map(s => Number(s.lines?.[4]?.kg ?? s.line_breakdown?.[4]?.kg ?? 0));
+            const localKgData = stages.map(s => Number(s.breakdown?.local?.kg ?? 0));
+            const exportKgData = stages.map(s => Number(s.breakdown?.export?.kg ?? 0));
+            const unclassKgData = stages.map(s => Number(s.breakdown?.unclassified?.kg ?? 0));
             const defectRateData = stages.map(s => Number(s.defect_rate_pct ?? s.defect_rate ?? 0));
             const maxKg = Math.max(...totalKgData, 1);
 
@@ -386,11 +385,11 @@
                     datasets: [
                         {
                             type: 'bar',
-                            label: 'Line 1 (Fitting)',
-                            data: line1KgData,
+                            label: 'LOCAL',
+                            data: localKgData,
                             stagesData: stages,
-                            backgroundColor: '#2563eb',
-                            borderColor: '#1d4ed8',
+                            backgroundColor: '#7C3AED',
+                            borderColor: '#6D28D9',
                             borderWidth: 1,
                             borderRadius: 0,
                             stack: 'throughput',
@@ -398,11 +397,11 @@
                         },
                         {
                             type: 'bar',
-                            label: 'Line 2 (Union)',
-                            data: line2KgData,
+                            label: 'EXPORT',
+                            data: exportKgData,
                             stagesData: stages,
-                            backgroundColor: '#059669',
-                            borderColor: '#047857',
+                            backgroundColor: '#0F766E',
+                            borderColor: '#115E59',
                             borderWidth: 1,
                             borderRadius: 0,
                             stack: 'throughput',
@@ -410,23 +409,11 @@
                         },
                         {
                             type: 'bar',
-                            label: 'Line 3 (Ball Valve)',
-                            data: line3KgData,
+                            label: 'UNKNOWN / UNVERIFIED',
+                            data: unclassKgData,
                             stagesData: stages,
-                            backgroundColor: '#d97706',
-                            borderColor: '#b45309',
-                            borderWidth: 1,
-                            borderRadius: 0,
-                            stack: 'throughput',
-                            yAxisID: 'yKg',
-                        },
-                        {
-                            type: 'bar',
-                            label: 'Line 4 (BW)',
-                            data: line4KgData,
-                            stagesData: stages,
-                            backgroundColor: '#7c3aed',
-                            borderColor: '#6d28d9',
+                            backgroundColor: '#64748B',
+                            borderColor: '#475569',
                             borderWidth: 1,
                             borderRadius: 0,
                             stack: 'throughput',
@@ -466,12 +453,19 @@
                             callbacks: {
                                 label: function(context) {
                                     const stage = (context.chart.data.datasets[0].stagesData && context.chart.data.datasets[0].stagesData[context.dataIndex]) || stages[context.dataIndex] || {};
-                                    const lNo = context.datasetIndex + 1;
-                                    if (context.datasetIndex < 4) {
-                                        const lData = stage.lines?.[lNo] || stage.line_breakdown?.[lNo] || {};
-                                        return ` ${context.dataset.label}: ${formatNumber(lData.kg ?? context.raw, 2)} kg (${formatNumber(lData.pcs ?? 0)} PCS)`;
+                                    if (context.datasetIndex === 0) {
+                                        const loc = stage.breakdown?.local || {};
+                                        return ` LOCAL: ${formatNumber(loc.kg ?? context.raw, 2)} kg (${formatNumber(loc.pcs ?? 0)} PCS)`;
                                     }
-                                    if (context.datasetIndex === 4) {
+                                    if (context.datasetIndex === 1) {
+                                        const exp = stage.breakdown?.export || {};
+                                        return ` EXPORT: ${formatNumber(exp.kg ?? context.raw, 2)} kg (${formatNumber(exp.pcs ?? 0)} PCS)`;
+                                    }
+                                    if (context.datasetIndex === 2) {
+                                        const unc = stage.breakdown?.unclassified || {};
+                                        return ` UNKNOWN / UNVERIFIED: ${formatNumber(unc.kg ?? context.raw, 2)} kg (${formatNumber(unc.pcs ?? 0)} PCS)`;
+                                    }
+                                    if (context.datasetIndex === 3) {
                                         return ` Defect Rate: ${formatNumber(context.raw, 2)}% (${formatNumber(stage.defect_pcs || 0)} PCS defect)`;
                                     }
                                 },
@@ -1060,25 +1054,22 @@
         if (dashboardCharts.throughput && data.zone_1 && (data.zone_1.stages || data.zone_1.daily_throughput_stages)) {
             const stages = data.zone_1.stages || data.zone_1.daily_throughput_stages || [];
             const newTotalKg = stages.map(s => Number(s.good_kg ?? 0));
-            const newLine1 = stages.map(s => Number(s.lines?.[1]?.kg ?? s.line_breakdown?.[1]?.kg ?? 0));
-            const newLine2 = stages.map(s => Number(s.lines?.[2]?.kg ?? s.line_breakdown?.[2]?.kg ?? 0));
-            const newLine3 = stages.map(s => Number(s.lines?.[3]?.kg ?? s.line_breakdown?.[3]?.kg ?? 0));
-            const newLine4 = stages.map(s => Number(s.lines?.[4]?.kg ?? s.line_breakdown?.[4]?.kg ?? 0));
+            const newLocal = stages.map(s => Number(s.breakdown?.local?.kg ?? 0));
+            const newExport = stages.map(s => Number(s.breakdown?.export?.kg ?? 0));
+            const newUnclass = stages.map(s => Number(s.breakdown?.unclassified?.kg ?? 0));
             const newDefectRate = stages.map(s => Number(s.defect_rate_pct ?? s.defect_rate ?? 0));
             const maxK = Math.max(...newTotalKg, 1);
 
             dashboardCharts.throughput.data.labels = stages.map(s => s.label);
-            if (dashboardCharts.throughput.data.datasets.length >= 5) {
-                dashboardCharts.throughput.data.datasets[0].data = newLine1;
+            if (dashboardCharts.throughput.data.datasets.length >= 4) {
+                dashboardCharts.throughput.data.datasets[0].data = newLocal;
                 dashboardCharts.throughput.data.datasets[0].stagesData = stages;
-                dashboardCharts.throughput.data.datasets[1].data = newLine2;
+                dashboardCharts.throughput.data.datasets[1].data = newExport;
                 dashboardCharts.throughput.data.datasets[1].stagesData = stages;
-                dashboardCharts.throughput.data.datasets[2].data = newLine3;
+                dashboardCharts.throughput.data.datasets[2].data = newUnclass;
                 dashboardCharts.throughput.data.datasets[2].stagesData = stages;
-                dashboardCharts.throughput.data.datasets[3].data = newLine4;
+                dashboardCharts.throughput.data.datasets[3].data = newDefectRate;
                 dashboardCharts.throughput.data.datasets[3].stagesData = stages;
-                dashboardCharts.throughput.data.datasets[4].data = newDefectRate;
-                dashboardCharts.throughput.data.datasets[4].stagesData = stages;
             }
             if (dashboardCharts.throughput.options.scales.yKg) {
                 dashboardCharts.throughput.options.scales.yKg.suggestedMax = maxK * 1.45;

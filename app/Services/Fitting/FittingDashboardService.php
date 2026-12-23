@@ -186,6 +186,7 @@ class FittingDashboardService
             $totalWeight += $weightKg;
 
             $lineBrk = $stg['line_breakdown'] ?? [];
+            $custBrk = $stg['customer_breakdown'] ?? [];
             $throughputStages[] = [
                 'stage' => $stgKey,
                 'label' => (string) ($stg['stage_label'] ?? strtoupper($stgKey)),
@@ -201,6 +202,20 @@ class FittingDashboardService
                 'defect_pcs' => $defectPcs,
                 'defect_rate' => $defectRate,
                 'defect_rate_pct' => $defectRate,
+                'breakdown' => [
+                    'local' => [
+                        'pcs' => (int) ($custBrk['local']['pcs'] ?? 0),
+                        'kg' => round((float) ($custBrk['local']['kg'] ?? 0.0), 2),
+                    ],
+                    'export' => [
+                        'pcs' => (int) ($custBrk['export']['pcs'] ?? 0),
+                        'kg' => round((float) ($custBrk['export']['kg'] ?? 0.0), 2),
+                    ],
+                    'unclassified' => [
+                        'pcs' => (int) ($custBrk['unclassified']['pcs'] ?? 0),
+                        'kg' => round((float) ($custBrk['unclassified']['kg'] ?? 0.0), 2),
+                    ],
+                ],
                 'line_breakdown' => $lineBrk,
                 'lines' => [
                     1 => ['kg' => (float) ($lineBrk[1]['kg'] ?? 0.0), 'pcs' => (int) ($lineBrk[1]['pcs'] ?? 0)],

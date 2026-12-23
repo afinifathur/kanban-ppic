@@ -433,4 +433,165 @@ class FittingDashboardZone1Test extends TestCase
             ->get(route('fitting.report.qc-defects.index'))
             ->assertOk();
     }
+
+    public function test_08_zone_1_customer_breakdown_categories_and_reconciliation(): void
+    {
+        Carbon::setTestNow('2026-11-21 15:00:00');
+
+        \App\Models\Customer::create(['name' => 'PT LOKAL JAYA', 'category' => 'LOCAL', 'is_active' => true]);
+        \App\Models\Customer::create(['name' => 'GLOBAL PIPE LTD', 'category' => 'EXPORT', 'is_active' => true]);
+
+        $makeItemWithCustomer = function (?string $customer, int $qty, float $unitWeight = 1.25): FittingItem {
+            $plan = $this->createProductionPlan(['customer' => $customer]);
+            $item = $this->createTransferWithSingleItem($plan, $qty);
+            $item->update(['customer' => $customer, 'unit_weight_kg' => $unitWeight]);
+
+            return $item->fresh();
+        };
+
+        $iLocal = $makeItemWithCustomer('PT LOKAL JAYA', 20, 1.50);
+        $iExport = $makeItemWithCustomer('GLOBAL PIPE LTD', 15, 2.00);
+        $iEmpty = $makeItemWithCustomer('', 10, 1.00);
+        $iUnknown = $makeItemWithCustomer('UNKNOWN BUYER XYZ', 5, 1.00);
+        $iStokNonPo = $makeItemWithCustomer('STOK NON PO', 8, 1.00);
+        $iStokExp = $makeItemWithCustomer('STOK EXP', 12, 1.00);
+
+        // Multi-execution on $iLocal (anti double-count)
+        $this->addExecution($iLocal, 'netto_pf', 20, 0, '2026-11-21 08:00:00');
+        \App\Models\FittingStageExecution::create([
+            'fitting_item_id' => $iLocal->id,
+            'stage' => 'netto_pf',
+            'checkpoint_code' => 'PF_NETTO_RECHECK',
+            'input_qty' => 20,
+            'defect_qty' => 0,
+            'good_qty' => 20,
+            'status' => \App\Models\FittingStageExecution::STATUS_WAITING_DEFECT,
+            'operator_id' => $this->ppicFitting->id,
+            'executed_at' => '2026-11-21 08:15:00',
+            'physical_done_at' => '2026-11-21 08:15:00',
+        ]);
+        $this->addExecution($iExport, 'netto_pf', 15, 0, '2026-11-21 08:30:00');
+        $this->addExecution($iEmpty, 'netto_pf', 10, 0, '2026-11-21 09:00:00');
+        $this->addExecution($iUnknown, 'netto_pf', 5, 0, '2026-11-21 09:15:00');
+        $this->addExecution($iStokNonPo, 'netto_pf', 8, 0, '2026-11-21 09:30:00');
+        $this->addExecution($iStokExp, 'netto_pf', 12, 0, '2026-11-21 09:45:00');
+
+        /** @var FittingDashboardService $service */
+        $service = app(FittingDashboardService::class);
+        $data = $service->getData('1', $this->ppicFitting, bypassCache: true);
+        $netto = collect($data['zone_1']['stages'])->firstWhere('stage', 'netto_pf');
+
+        $brk = $netto['breakdown'];
+        // LOCAL = PT LOKAL JAYA (20 pcs, 30 kg) + STOK NON PO (8 pcs, 8 kg) = 28 pcs, 38 kg
+        $this->assertSame(28, $brk['local']['pcs']);
+        $this->assertEquals(38.0, $brk['local']['kg']);
+
+        // EXPORT = GLOBAL PIPE LTD (15 pcs, 30 kg) + STOK EXP (12 pcs, 12 kg) = 27 pcs, 42 kg
+        $this->assertSame(27, $brk['export']['pcs']);
+        $this->assertEquals(42.0, $brk['export']['kg']);
+
+        // UNCLASSIFIED = '' (10 pcs, 10 kg) + UNKNOWN BUYER XYZ (5 pcs, 5 kg) = 15 pcs, 15 kg
+        $this->assertSame(15, $brk['unclassified']['pcs']);
+        $this->assertEquals(15.0, $brk['unclassified']['kg']);
+
+        // Totals must match stage good_pcs & good_kg, and line_breakdown remains preserved
+        $this->assertSame($netto['good_pcs'], $brk['local']['pcs'] + $brk['export']['pcs'] + $brk['unclassified']['pcs']);
+        $this->assertEquals($netto['good_kg'], round($brk['local']['kg'] + $brk['export']['kg'] + $brk['unclassified']['kg'], 2));
+        $this->assertArrayHasKey('line_breakdown', $netto);
+
+        // HTML & JSON polling endpoint checks
+        $htmlResp = $this->actingAs($this->ppicFitting)->get(route('fitting.dashboard', ['zone' => '1']));
+        $htmlResp->assertOk();
+        $htmlResp->assertSee('LOCAL');
+        $htmlResp->assertSee('EXPORT');
+        $htmlResp->assertSee('UNKNOWN / UNVERIFIED');
+        $htmlResp->assertSee('#7C3AED');
+        $htmlResp->assertSee('#0F766E');
+        $htmlResp->assertSee('#64748B');
+        $zone1Html = str($htmlResp->getContent())->between('THROUGHPUT 6 TAHAP PROSES', 'Status SSOT Operasional')->toString();
+        $this->assertStringNotContainsString('Line 1 (Fitting)', $zone1Html);
+
+        $jsonResp = $this->actingAs($this->ppicFitting)->get(route('fitting.dashboard.data', ['zone' => '1', 'fresh' => 1]));
+        $jsonResp->assertOk();
+        $jsonResp->assertJsonPath('zone_1.stages.0.breakdown.local.pcs', 28);
+        $jsonResp->assertJsonPath('zone_1.stages.0.breakdown.export.pcs', 27);
+        $jsonResp->assertJsonPath('zone_1.stages.0.breakdown.unclassified.pcs', 15);
+    }
+
+    public function test_09_zone_1_multi_allocation_same_and_mixed_customer_categories(): void
+    {
+        Carbon::setTestNow('2026-11-21 15:00:00');
+
+        \App\Models\Customer::create(['name' => 'CUST LOKAL 1', 'category' => 'LOCAL', 'is_active' => true]);
+        \App\Models\Customer::create(['name' => 'CUST LOKAL 2', 'category' => 'LOCAL', 'is_active' => true]);
+        \App\Models\Customer::create(['name' => 'CUST EXPORT 1', 'category' => 'EXPORT', 'is_active' => true]);
+
+        $planL1 = $this->createProductionPlan(['customer' => 'CUST LOKAL 1']);
+        $planL2 = $this->createProductionPlan(['customer' => 'CUST LOKAL 2']);
+        $planE1 = $this->createProductionPlan(['customer' => 'CUST EXPORT 1']);
+
+        // Item 1: multi-allocation same category (LOCAL + LOCAL) = 10 pcs, 3.33 kg/pcs
+        $itemSame = $this->createTransferWithSingleItem($planL1, 10);
+        $itemSame->update(['is_multi_allocation' => true, 'unit_weight_kg' => 3.33]);
+        \App\Models\FittingItemAllocation::create([
+            'fitting_item_id' => $itemSame->id,
+            'production_plan_id' => $planL1->id,
+            'production_code' => $planL1->code,
+            'item_code' => $planL1->item_code,
+            'item_name' => $planL1->item_name,
+            'customer' => 'CUST LOKAL 1',
+            'allocated_qty_transferred' => 6,
+            'allocated_weight_kg' => 19.98,
+        ]);
+        \App\Models\FittingItemAllocation::create([
+            'fitting_item_id' => $itemSame->id,
+            'production_plan_id' => $planL2->id,
+            'production_code' => $planL2->code,
+            'item_code' => $planL2->item_code,
+            'item_name' => $planL2->item_name,
+            'customer' => 'CUST LOKAL 2',
+            'allocated_qty_transferred' => 4,
+            'allocated_weight_kg' => 13.32,
+        ]);
+
+        // Item 2: multi-allocation mixed categories (LOCAL 20, EXPORT 10) with odd weight for rounding reconciliation
+        $itemMixed = $this->createTransferWithSingleItem($planL1, 30);
+        $itemMixed->update(['is_multi_allocation' => true, 'unit_weight_kg' => 1.33]);
+        \App\Models\FittingItemAllocation::create([
+            'fitting_item_id' => $itemMixed->id,
+            'production_plan_id' => $planL1->id,
+            'production_code' => $planL1->code,
+            'item_code' => $planL1->item_code,
+            'item_name' => $planL1->item_name,
+            'customer' => 'CUST LOKAL 1',
+            'allocated_qty_transferred' => 20,
+            'allocated_weight_kg' => 26.60,
+        ]);
+        \App\Models\FittingItemAllocation::create([
+            'fitting_item_id' => $itemMixed->id,
+            'production_plan_id' => $planE1->id,
+            'production_code' => $planE1->code,
+            'item_code' => $planE1->item_code,
+            'item_name' => $planE1->item_name,
+            'customer' => 'CUST EXPORT 1',
+            'allocated_qty_transferred' => 10,
+            'allocated_weight_kg' => 13.30,
+        ]);
+
+        $this->addExecution($itemSame, 'netto_pf', 10, 0, '2026-11-21 08:00:00');
+        $this->addExecution($itemMixed, 'netto_pf', 30, 3, '2026-11-21 09:00:00'); // 27 good pcs
+
+        /** @var FittingDashboardService $service */
+        $service = app(FittingDashboardService::class);
+        $data = $service->getData('1', $this->ppicFitting, bypassCache: true);
+        $netto = collect($data['zone_1']['stages'])->firstWhere('stage', 'netto_pf');
+        $brk = $netto['breakdown'];
+
+        // ItemSame: 10 LOCAL; ItemMixed (27 good, 20:10 ratio): 18 LOCAL + 9 EXPORT => Total 28 LOCAL + 9 EXPORT = 37 good PCS
+        $this->assertSame(28, $brk['local']['pcs']);
+        $this->assertSame(9, $brk['export']['pcs']);
+        $this->assertSame(0, $brk['unclassified']['pcs']);
+        $this->assertSame($netto['good_pcs'], $brk['local']['pcs'] + $brk['export']['pcs'] + $brk['unclassified']['pcs']);
+        $this->assertEquals($netto['good_kg'], round($brk['local']['kg'] + $brk['export']['kg'] + $brk['unclassified']['kg'], 2));
+    }
 }

@@ -67,17 +67,14 @@
                 THROUGHPUT 6 TAHAP PROSES (KG & PCS)
             </h3>
             <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-bold">
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded bg-blue-50 text-blue-800 border border-blue-200 text-[11px]">
-                    <span class="w-2.5 h-2.5 rounded bg-blue-600"></span> Line 1 (Fitting)
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded bg-violet-50 text-violet-900 border border-violet-200 text-[11px]">
+                    <span class="w-2.5 h-2.5 rounded" style="background-color: #7C3AED;"></span> LOCAL
                 </span>
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px]">
-                    <span class="w-2.5 h-2.5 rounded bg-emerald-600"></span> Line 2 (Union)
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded bg-teal-50 text-teal-900 border border-teal-200 text-[11px]">
+                    <span class="w-2.5 h-2.5 rounded" style="background-color: #0F766E;"></span> EXPORT
                 </span>
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[11px]">
-                    <span class="w-2.5 h-2.5 rounded bg-amber-600"></span> Line 3 (Ball Valve)
-                </span>
-                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded bg-purple-50 text-purple-800 border border-purple-200 text-[11px]">
-                    <span class="w-2.5 h-2.5 rounded bg-purple-600"></span> Line 4 (BW)
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded bg-slate-100 text-slate-700 border border-slate-300 text-[11px]">
+                    <span class="w-2.5 h-2.5 rounded" style="background-color: #64748B;"></span> UNKNOWN / UNVERIFIED
                 </span>
                 <span class="inline-flex items-center gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded bg-rose-50 text-rose-800 border border-rose-200 text-[11px]">
                     <span class="w-2.5 h-2.5 rounded-full bg-rose-600"></span> Defect Rate (%)

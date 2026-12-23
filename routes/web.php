@@ -481,6 +481,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/{legacyStock}', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'show'])->name('show');
             Route::post('/{legacyStock}/cancel', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'cancel'])->name('cancel');
             Route::get('/{legacyStock}/print', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'print'])->name('print');
+            Route::get('/{legacyStock}/print-sticker', [\App\Http\Controllers\Fitting\FittingLegacyStockController::class, 'printSticker'])->name('print-sticker');
         });
 
         // Fitting Production Status (Phase 5)

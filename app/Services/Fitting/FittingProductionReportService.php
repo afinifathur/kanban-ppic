@@ -121,7 +121,7 @@ class FittingProductionReportService
                 $iq->with([
                     'transfer',
                     'productionPlan',
-                    'allocations' => fn ($aq) => $aq->orderBy('id', 'asc'),
+                    'allocations' => fn ($aq) => $aq->with('productionPlan')->orderBy('id', 'asc'),
                     'stageExecutions' => fn ($seq) => $seq->orderBy('executed_at', 'asc')->orderBy('id', 'asc'),
                 ]);
             },
@@ -172,6 +172,7 @@ class FittingProductionReportService
 
         // 2. Build Stage Summaries (Strict 6 Stages, Anti Double-Count via grouping by fitting_item_id)
         $stageSummaries = collect();
+        $categoryMap = \App\Models\Customer::getCategoryMap();
         $totalPfktrActivities = 0;
         $totalInputPcs = 0;
         $totalDefectPcs = 0;
@@ -201,6 +202,12 @@ class FittingProductionReportService
                 'unassigned' => ['label' => 'Unassigned', 'pcs' => 0, 'kg' => 0.0],
             ];
 
+            $customerBreakdown = [
+                'local' => ['pcs' => 0, 'kg' => 0.0],
+                'export' => ['pcs' => 0, 'kg' => 0.0],
+                'unclassified' => ['pcs' => 0, 'kg' => 0.0],
+            ];
+
             foreach ($groupedByItem as $itemId => $itemExecs) {
                 /** @var FittingStageExecution|null $exec */
                 $exec = $itemExecs->last();
@@ -228,7 +235,28 @@ class FittingProductionReportService
                 $lineKey = $normLine !== null ? $normLine : 'unassigned';
                 $lineBreakdown[$lineKey]['pcs'] += $effectiveGood;
                 $lineBreakdown[$lineKey]['kg'] += $itemWeightKg;
+
+                // Customer category breakdown (LOCAL / EXPORT / UNCLASSIFIED)
+                $this->accumulateCustomerBreakdown($item, $effectiveGood, $itemWeightKg, $categoryMap, $customerBreakdown);
             }
+
+            $totalStageKg = round($stgWeightKg, 2);
+            $roundLocalKg = round((float) $customerBreakdown['local']['kg'], 2);
+            $roundExportKg = round((float) $customerBreakdown['export']['kg'], 2);
+            $roundUnclassKg = round((float) $customerBreakdown['unclassified']['kg'], 2);
+            $diffKg = round($totalStageKg - ($roundLocalKg + $roundExportKg + $roundUnclassKg), 2);
+            if ($diffKg !== 0.0) {
+                if ($roundLocalKg >= $roundExportKg && $roundLocalKg >= $roundUnclassKg && $roundLocalKg > 0) {
+                    $roundLocalKg = round($roundLocalKg + $diffKg, 2);
+                } elseif ($roundExportKg >= $roundUnclassKg && $roundExportKg > 0) {
+                    $roundExportKg = round($roundExportKg + $diffKg, 2);
+                } else {
+                    $roundUnclassKg = round($roundUnclassKg + $diffKg, 2);
+                }
+            }
+            $customerBreakdown['local']['kg'] = $roundLocalKg;
+            $customerBreakdown['export']['kg'] = $roundExportKg;
+            $customerBreakdown['unclassified']['kg'] = $roundUnclassKg;
 
             $defectRate = $stgInputPcs > 0 ? round(($stgDefectPcs / $stgInputPcs) * 100, 2) : 0.0;
 
@@ -241,8 +269,9 @@ class FittingProductionReportService
                 'defect_pcs' => $stgDefectPcs,
                 'good_pcs' => $stgGoodPcs,
                 'defect_rate' => $defectRate,
-                'weight_kg' => round($stgWeightKg, 2),
+                'weight_kg' => $totalStageKg,
                 'line_breakdown' => $lineBreakdown,
+                'customer_breakdown' => $customerBreakdown,
             ]);
 
             $totalPfktrActivities += $stgKtrCount;
@@ -377,5 +406,119 @@ class FittingProductionReportService
             'stages' => self::STAGES,
             'lines' => FittingItem::LINE_LABELS,
         ];
+    }
+
+    /**
+     * Resolve customer category breakdown for a FittingItem without double-counting multi-allocation items.
+     *
+     * @param  array<string, string>  $categoryMap
+     * @param  array<string, array{pcs: int, kg: float}>  $customerBreakdown
+     */
+    protected function accumulateCustomerBreakdown(
+        FittingItem $item,
+        int $effectiveGood,
+        float $itemWeightKg,
+        array $categoryMap,
+        array &$customerBreakdown
+    ): void {
+        $toKey = static function (string $resolved): string {
+            return match ($resolved) {
+                \App\Models\Customer::CATEGORY_LOCAL => 'local',
+                \App\Models\Customer::CATEGORY_EXPORT => 'export',
+                default => 'unclassified',
+            };
+        };
+
+        $allocations = $item->allocations;
+        if (! $allocations || $allocations->count() <= 1) {
+            $singleAlloc = $allocations && $allocations->count() === 1 ? $allocations->first() : null;
+            $custName = $singleAlloc
+                ? ($singleAlloc->customer ?: ($singleAlloc->productionPlan?->customer ?: ($item->customer ?: ($item->productionPlan?->customer ?? ''))))
+                : ($item->customer ?: ($item->productionPlan?->customer ?? ''));
+
+            $key = $toKey(\App\Models\Customer::resolveCategory($custName, $categoryMap));
+            $customerBreakdown[$key]['pcs'] += $effectiveGood;
+            $customerBreakdown[$key]['kg'] += $itemWeightKg;
+
+            return;
+        }
+
+        // Multi-allocation: aggregate allocated quantities by resolved customer category
+        $catAllocQty = ['local' => 0, 'export' => 0, 'unclassified' => 0];
+        $totalAllocQty = 0;
+
+        foreach ($allocations as $alloc) {
+            $custName = $alloc->customer ?: ($alloc->productionPlan?->customer ?? '');
+            $key = $toKey(\App\Models\Customer::resolveCategory($custName, $categoryMap));
+            $allocQty = max(0, (int) ($alloc->allocated_qty_transferred ?? 0));
+            $catAllocQty[$key] += $allocQty;
+            $totalAllocQty += $allocQty;
+        }
+
+        if ($totalAllocQty <= 0) {
+            $custName = $item->customer ?: ($item->productionPlan?->customer ?? '');
+            $key = $toKey(\App\Models\Customer::resolveCategory($custName, $categoryMap));
+            $customerBreakdown[$key]['pcs'] += $effectiveGood;
+            $customerBreakdown[$key]['kg'] += $itemWeightKg;
+
+            return;
+        }
+
+        // If all allocated qty belongs to a single category, assign 100% directly
+        $nonZeroKeys = array_keys(array_filter($catAllocQty, fn ($q) => $q > 0));
+        if (count($nonZeroKeys) === 1) {
+            $onlyKey = $nonZeroKeys[0];
+            $customerBreakdown[$onlyKey]['pcs'] += $effectiveGood;
+            $customerBreakdown[$onlyKey]['kg'] += $itemWeightKg;
+
+            return;
+        }
+
+        // Proportional PCS distribution using largest-remainder method
+        $pcsAssigned = ['local' => 0, 'export' => 0, 'unclassified' => 0];
+        $remainders = [];
+        $pcsSum = 0;
+
+        foreach ($nonZeroKeys as $key) {
+            $exact = ($effectiveGood * $catAllocQty[$key]) / $totalAllocQty;
+            $floorVal = (int) floor($exact);
+            $pcsAssigned[$key] = $floorVal;
+            $pcsSum += $floorVal;
+            $remainders[$key] = $exact - $floorVal;
+        }
+
+        $pcsLeft = $effectiveGood - $pcsSum;
+        if ($pcsLeft > 0) {
+            arsort($remainders);
+            foreach (array_keys($remainders) as $key) {
+                if ($pcsLeft <= 0) {
+                    break;
+                }
+                $pcsAssigned[$key]++;
+                $pcsLeft--;
+            }
+        }
+
+        // Proportional KG distribution with rounding reconciliation
+        $kgAssigned = ['local' => 0.0, 'export' => 0.0, 'unclassified' => 0.0];
+        $kgSum = 0.0;
+        $largestKey = $nonZeroKeys[0];
+        foreach ($nonZeroKeys as $key) {
+            if ($catAllocQty[$key] > $catAllocQty[$largestKey]) {
+                $largestKey = $key;
+            }
+            $partKg = round($itemWeightKg * ($catAllocQty[$key] / $totalAllocQty), 2);
+            $kgAssigned[$key] = $partKg;
+            $kgSum += $partKg;
+        }
+        $kgDiff = round($itemWeightKg - $kgSum, 2);
+        if ($kgDiff !== 0.0) {
+            $kgAssigned[$largestKey] = round($kgAssigned[$largestKey] + $kgDiff, 2);
+        }
+
+        foreach ($nonZeroKeys as $key) {
+            $customerBreakdown[$key]['pcs'] += $pcsAssigned[$key];
+            $customerBreakdown[$key]['kg'] += $kgAssigned[$key];
+        }
     }
 }

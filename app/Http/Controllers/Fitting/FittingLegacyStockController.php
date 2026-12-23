@@ -284,6 +284,15 @@ class FittingLegacyStockController extends Controller
         ]);
     }
 
+    public function printSticker(FittingLegacyStock $legacyStock): View
+    {
+        $this->authService->authorizeLegacyStock(auth()->user());
+
+        return view('fitting.legacy-stock.print-sticker', [
+            'stock' => $legacyStock,
+        ]);
+    }
+
     /**
      * Build 6-stage Fitting checkpoint rows from actual FittingStageExecution history.
      *

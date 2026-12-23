@@ -412,58 +412,49 @@
                     </div>
 
                 <!-- Defect Matrix Table -->
+                @php
+                    $kitirDefectCategories = \App\Models\DefectType::SAND_CASTING_STANDARD_CATEGORIES;
+                    $formatDefectHeader = static function (string $category): string {
+                        $words = explode(' ', trim($category));
+                        $formatted = array_map(static function (string $word): string {
+                            $upper = strtoupper($word);
+                            if (in_array($upper, ['ID', 'OD'], true)) {
+                                return $upper;
+                            }
+                            return ucfirst(strtolower($upper));
+                        }, $words);
+                        return implode('<br>', $formatted);
+                    };
+                @endphp
                 <table class="w-full text-xs border-collapse">
                     <thead>
                         <tr class="bg-sky-100 text-black font-black uppercase tracking-tight border-b-black-solid">
                             <th class="p-1 text-center w-[30mm] border-r-black-solid text-[8pt]">PROSES / DEPT</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Cekung</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">ID<br>Blong</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">OD<br>Blong</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Tebal<br>Blong</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Keropos</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Keriput</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Kotoran</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Oleng</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Pasir<br>Jatuh</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Retak</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Rusak<br>Bubut</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Rusak<br>Drat</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Serong<br>Besar</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Tebal<br>Sebelah</th>
-                            <th class="p-0.5 text-center w-[15.6mm] border-r-black-solid text-[7pt] leading-tight font-black">Bocor</th>
-                            <th class="p-0.5 text-center w-[15.6mm] text-[7pt] leading-tight font-black">Lainnya</th>
+                            @foreach($kitirDefectCategories as $defectCategory)
+                                <th class="p-0.5 text-center w-[15.6mm] {{ !$loop->last ? 'border-r-black-solid ' : '' }}text-[7pt] leading-tight font-black">{!! $formatDefectHeader($defectCategory) !!}</th>
+                            @endforeach
                         </tr>
                     </thead>
                     <tbody class="text-black font-mono">
                         @php
                             $defectDepts = [
-                                ['no' => 1, 'name' => 'NETTO'],
-                                ['no' => 2, 'name' => 'OD'],
-                                ['no' => 3, 'name' => 'BUBUT CNC'],
-                                ['no' => 4, 'name' => 'BOR'],
-                                ['no' => 5, 'name' => 'QC'],
-                                ['no' => 6, 'name' => 'GUDANG JADI'],
+                                ['no' => 1, 'stage' => 'netto', 'name' => 'NETTO'],
+                                ['no' => 2, 'stage' => 'bubut_od', 'name' => 'OD'],
+                                ['no' => 3, 'stage' => 'bubut_cnc', 'name' => 'BUBUT CNC'],
+                                ['no' => 4, 'stage' => 'bor', 'name' => 'BOR'],
+                                ['no' => 5, 'stage' => 'qc', 'name' => 'QC'],
+                                ['no' => 6, 'stage' => 'gudang_jadi', 'name' => 'GUDANG JADI'],
                             ];
                         @endphp
                         @foreach($defectDepts as $dept)
                             <tr class="defect-row {{ !$loop->last ? 'border-b-black-solid' : '' }}">
                                 <td class="font-black border-r-black-solid pl-2 text-[10px] font-sans bg-slate-50/60">{{ $dept['name'] }}</td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td class="border-r-black-solid"></td>
-                                <td></td>
+                                @foreach($kitirDefectCategories as $colIdx => $defectCategory)
+                                    @php
+                                        $cellQty = (int) (($defectMatrix[$dept['stage']][$colIdx] ?? 0));
+                                    @endphp
+                                    <td class="{{ !$loop->last ? 'border-r-black-solid ' : '' }}text-center font-bold text-[10px] leading-none">{{ $cellQty > 0 ? $cellQty : '' }}</td>
+                                @endforeach
                             </tr>
                         @endforeach
                     </tbody>

@@ -384,7 +384,7 @@ class CastingResultController extends Controller
             'castingResult.recorder',
             'castingOrderLine.castingOrder.creator',
             'productionPlan',
-            'stageExecutions',
+            'stageExecutions.defects.defectType',
         ]);
 
         $generator = new BarcodeGeneratorPNG;
@@ -403,8 +403,44 @@ class CastingResultController extends Controller
         $qrCodeSvg = preg_replace('/^<\?xml[^>]*\?>\s*/i', '', $rawQrSvg);
 
         $kitirRows = $this->buildKitirProcessRows($line);
+        $defectMatrix = $this->buildKitirDefectMatrix($line);
 
-        return view('sand-casting.casting-results.kitir', compact('castingResult', 'line', 'barcodeBase64', 'qrCodeSvg', 'kitirRows'));
+        return view('sand-casting.casting-results.kitir', compact('castingResult', 'line', 'barcodeBase64', 'qrCodeSvg', 'kitirRows', 'defectMatrix'));
+    }
+
+    /**
+     * Build stage x canonical defect category matrix from CONFIRMED QC defect breakdowns.
+     *
+     * @return array<string, array<int, int>>
+     */
+    protected function buildKitirDefectMatrix(SandCastingCastingResultLine $line): array
+    {
+        $matrix = [];
+        $lainnyaIdx = count(\App\Models\DefectType::SAND_CASTING_STANDARD_CATEGORIES) - 1;
+
+        $confirmedExecutions = $line->stageExecutions->where(
+            'status',
+            \App\Models\SandCastingStageExecution::STATUS_CONFIRMED
+        );
+
+        foreach ($confirmedExecutions as $exec) {
+            foreach ($exec->defects as $defect) {
+                $qty = (int) $defect->qty;
+                if ($qty <= 0) {
+                    continue;
+                }
+
+                $colIdx = \App\Models\DefectType::canonicalStandardIndex($defect->defectType?->name);
+                if ($colIdx === null) {
+                    $colIdx = $lainnyaIdx;
+                }
+
+                $stage = (string) $exec->stage;
+                $matrix[$stage][$colIdx] = ($matrix[$stage][$colIdx] ?? 0) + $qty;
+            }
+        }
+
+        return $matrix;
     }
 
     /**

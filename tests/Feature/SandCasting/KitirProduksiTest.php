@@ -1596,7 +1596,7 @@ class KitirProduksiTest extends TestCase
             'Retak',
             'Rusak<br>Bubut',
             'Rusak<br>Drat',
-            'Serong<br>Besar',
+            'Rusak<br>Bor',
             'Tebal<br>Sebelah',
             'Bocor',
             'Lainnya',
@@ -1604,12 +1604,91 @@ class KitirProduksiTest extends TestCase
         foreach ($defectHeaders as $defectHeader) {
             $this->assertStringContainsString($defectHeader, $content, "Defect header '{$defectHeader}' must be present");
         }
+        $this->assertStringNotContainsString('Serong<br>Besar', $content);
+        $this->assertStringNotContainsString('SERONG BESAR', strtoupper($content));
+
+        // Verify exact canonical order: Rusak Drat -> Rusak Bor -> Tebal Sebelah ... -> Lainnya
+        $posDrat = strpos($content, 'Rusak<br>Drat');
+        $posBor = strpos($content, 'Rusak<br>Bor');
+        $posTebalSebelah = strpos($content, 'Tebal<br>Sebelah');
+        $posLainnya = strpos($content, 'Lainnya');
+        $this->assertNotFalse($posDrat);
+        $this->assertNotFalse($posBor);
+        $this->assertNotFalse($posTebalSebelah);
+        $this->assertNotFalse($posLainnya);
+        $this->assertLessThan($posBor, $posDrat);
+        $this->assertLessThan($posTebalSebelah, $posBor);
+        $this->assertLessThan($posLainnya, $posTebalSebelah);
 
         // 5. All 6 department rows in defect table are present
         $defectDepts = ['NETTO', 'OD', 'BUBUT CNC', 'BOR', 'QC', 'GUDANG JADI'];
         foreach ($defectDepts as $deptName) {
             $this->assertStringContainsString(">{$deptName}</td>", $content);
         }
+    }
+
+    /**
+     * KITIR TEST 19: Historical SERONG BESAR defect records remain intact while Print Kitir displays RUSAK BOR.
+     */
+    public function test_kitir_preserves_historical_serong_besar_records_and_accurate_counts(): void
+    {
+        $plan = $this->createPlan();
+        $order = SandCastingCastingOrder::create(['casting_order_number' => 'PCOR-HIST', 'scheduled_date' => '2026-09-14', 'status' => 'ISSUED', 'created_by' => $this->ppicUser->id]);
+        $orderLine = $order->lines()->create(['production_plan_id' => $plan->id, 'qty_ordered' => 10, 'code' => $plan->code, 'item_name' => $plan->item_name]);
+        $result = SandCastingCastingResult::create(['heat_number' => 'H-HIST', 'cast_date' => '2026-09-14', 'recorded_by' => $this->ppicUser->id]);
+        $line = $result->lines()->create([
+            'sand_casting_casting_order_line_id' => $orderLine->id,
+            'production_plan_id' => $plan->id,
+            'traveler_number' => 'KTR-HIST-01',
+            'qty_good' => 10,
+        ]);
+
+        $legacyDefectType = \App\Models\DefectType::create([
+            'department' => 'bor',
+            'name' => 'SERONG BESAR',
+            'is_active' => false,
+        ]);
+
+        $exec = \App\Models\SandCastingStageExecution::create([
+            'sand_casting_casting_result_line_id' => $line->id,
+            'stage' => 'netto',
+            'checkpoint_code' => 'NETTO_CUT',
+            'input_qty' => 10,
+            'good_qty' => 8,
+            'defect_qty' => 2,
+            'status' => \App\Models\SandCastingStageExecution::STATUS_CONFIRMED,
+            'physical_done_at' => now(),
+            'executed_at' => now(),
+            'operator_id' => $this->ppicUser->id,
+        ]);
+
+        \App\Models\SandCastingStageExecutionDefect::create([
+            'sand_casting_stage_execution_id' => $exec->id,
+            'defect_type_id' => $legacyDefectType->id,
+            'qty' => 2,
+        ]);
+
+        $response = $this->actingAs($this->ppicUser)->get(route('sand-casting.casting-results.kitir', [$result, $line]));
+        $response->assertOk();
+
+        $content = $response->getContent();
+        $this->assertStringContainsString('Rusak<br>Bor', $content);
+        $this->assertStringNotContainsString('Serong<br>Besar', $content);
+
+        // Historical DefectType & transaction remain untouched
+        $this->assertDatabaseHas('defect_types', [
+            'id' => $legacyDefectType->id,
+            'name' => 'SERONG BESAR',
+        ]);
+        $this->assertDatabaseHas('sand_casting_stage_execution_defects', [
+            'sand_casting_stage_execution_id' => $exec->id,
+            'defect_type_id' => $legacyDefectType->id,
+            'qty' => 2,
+        ]);
+
+        // Process rows defect count remains accurate
+        $rows = collect($response->viewData('kitirRows'))->keyBy('stage');
+        $this->assertEquals(2, $rows['netto']['rusak']);
     }
 
     /**
@@ -1676,5 +1755,218 @@ class KitirProduksiTest extends TestCase
         $content = $response->getContent();
         $this->assertStringContainsString('data-design="upgrade"', $content);
         $this->assertStringContainsString('RINCIAN JENIS KERUSAKAN (PCS)', $content);
+    }
+
+    public function test_kitir_autofill_defect_matrix_basic_and_consistency(): void
+    {
+        $plan = $this->createPlan();
+        $order = SandCastingCastingOrder::create(['casting_order_number' => 'PCOR-MAT-1', 'scheduled_date' => '2026-12-21', 'status' => 'ISSUED', 'created_by' => $this->ppicUser->id]);
+        $orderLine = $order->lines()->create(['production_plan_id' => $plan->id, 'qty_ordered' => 10, 'code' => $plan->code, 'item_name' => $plan->item_name]);
+        $result = SandCastingCastingResult::create(['heat_number' => 'H-MAT-1', 'cast_date' => '2026-12-21', 'recorded_by' => $this->ppicUser->id]);
+        $line = $result->lines()->create([
+            'sand_casting_casting_order_line_id' => $orderLine->id,
+            'production_plan_id' => $plan->id,
+            'traveler_number' => 'KTR-20261221-0033',
+            'qty_good' => 10,
+        ]);
+
+        $dtPasir = \App\Models\DefectType::create(['department' => 'netto', 'name' => 'PASIR JATUH', 'is_active' => true]);
+        $dtCekung = \App\Models\DefectType::create(['department' => 'netto', 'name' => 'CEKUNG', 'is_active' => true]);
+
+        $exec = \App\Models\SandCastingStageExecution::create([
+            'sand_casting_casting_result_line_id' => $line->id,
+            'stage' => 'netto',
+            'checkpoint_code' => 'NETTO_CUT',
+            'input_qty' => 10,
+            'good_qty' => 7,
+            'defect_qty' => 3,
+            'status' => \App\Models\SandCastingStageExecution::STATUS_CONFIRMED,
+            'physical_done_at' => now(),
+            'executed_at' => now(),
+            'operator_id' => $this->ppicUser->id,
+        ]);
+
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $exec->id, 'defect_type_id' => $dtPasir->id, 'qty' => 1]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $exec->id, 'defect_type_id' => $dtCekung->id, 'qty' => 2]);
+
+        $response = $this->actingAs($this->ppicUser)->get(route('sand-casting.casting-results.kitir', [$result, $line]));
+        $response->assertOk();
+
+        $matrix = $response->viewData('defectMatrix');
+        $this->assertSame(2, $matrix['netto'][0]); // CEKUNG = index 0
+        $this->assertSame(1, $matrix['netto'][8]); // PASIR JATUH = index 8
+        $this->assertCount(2, $matrix['netto']);
+        $this->assertSame(3, array_sum($matrix['netto'])); // matches defect_qty
+
+        // Verify HTML cells rendered in NETTO row
+        $content = $response->getContent();
+        $this->assertMatchesRegularExpression('/NETTO<\/td>\s*<td[^>]*>2<\/td>(?:\s*<td[^>]*><\/td>){7}\s*<td[^>]*>1<\/td>(?:\s*<td[^>]*><\/td>){7}/', $content);
+    }
+
+    public function test_kitir_autofill_defect_matrix_multicheckpoint_multistage_isolation_and_status(): void
+    {
+        $plan = $this->createPlan();
+        $order = SandCastingCastingOrder::create(['casting_order_number' => 'PCOR-MAT-2', 'scheduled_date' => '2026-12-21', 'status' => 'ISSUED', 'created_by' => $this->ppicUser->id]);
+        $orderLine = $order->lines()->create(['production_plan_id' => $plan->id, 'qty_ordered' => 30, 'code' => $plan->code, 'item_name' => $plan->item_name]);
+        $result = SandCastingCastingResult::create(['heat_number' => 'H-MAT-2', 'cast_date' => '2026-12-21', 'recorded_by' => $this->ppicUser->id]);
+
+        $lineA = $result->lines()->create([
+            'sand_casting_casting_order_line_id' => $orderLine->id,
+            'production_plan_id' => $plan->id,
+            'traveler_number' => 'KTR-MAT-A',
+            'qty_good' => 20,
+        ]);
+        $lineB = $result->lines()->create([
+            'sand_casting_casting_order_line_id' => $orderLine->id,
+            'production_plan_id' => $plan->id,
+            'traveler_number' => 'KTR-MAT-B',
+            'qty_good' => 10,
+        ]);
+
+        $dtCekung = \App\Models\DefectType::create(['department' => 'netto', 'name' => 'CEKUNG', 'is_active' => true]);
+        $dtKeropos = \App\Models\DefectType::create(['department' => 'netto', 'name' => 'KEROPOS', 'is_active' => true]);
+        $dtBocor = \App\Models\DefectType::create(['department' => 'finish', 'name' => 'BOCOR', 'is_active' => true]);
+
+        // Multi-checkpoint on netto (same & different defect types)
+        $eNetto1 = \App\Models\SandCastingStageExecution::create([
+            'sand_casting_casting_result_line_id' => $lineA->id,
+            'stage' => 'netto',
+            'checkpoint_code' => 'NETTO_CUT',
+            'input_qty' => 20,
+            'good_qty' => 18,
+            'defect_qty' => 2,
+            'status' => \App\Models\SandCastingStageExecution::STATUS_CONFIRMED,
+            'physical_done_at' => now(),
+            'executed_at' => now(),
+            'operator_id' => $this->ppicUser->id,
+        ]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $eNetto1->id, 'defect_type_id' => $dtCekung->id, 'qty' => 2]);
+
+        $eNetto2 = \App\Models\SandCastingStageExecution::create([
+            'sand_casting_casting_result_line_id' => $lineA->id,
+            'stage' => 'netto',
+            'checkpoint_code' => 'NETTO_GRIND',
+            'input_qty' => 18,
+            'good_qty' => 14,
+            'defect_qty' => 4,
+            'status' => \App\Models\SandCastingStageExecution::STATUS_CONFIRMED,
+            'physical_done_at' => now(),
+            'executed_at' => now(),
+            'operator_id' => $this->ppicUser->id,
+        ]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $eNetto2->id, 'defect_type_id' => $dtCekung->id, 'qty' => 1]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $eNetto2->id, 'defect_type_id' => $dtKeropos->id, 'qty' => 3]);
+
+        // Multi-stage across bubut_od, bubut_cnc, bor, qc, gudang_jadi
+        foreach (['bubut_od', 'bubut_cnc', 'bor', 'qc', 'gudang_jadi'] as $idx => $st) {
+            $e = \App\Models\SandCastingStageExecution::create([
+                'sand_casting_casting_result_line_id' => $lineA->id,
+                'stage' => $st,
+                'checkpoint_code' => strtoupper($st),
+                'input_qty' => 10,
+                'good_qty' => 9,
+                'defect_qty' => 1,
+                'status' => \App\Models\SandCastingStageExecution::STATUS_CONFIRMED,
+                'physical_done_at' => now(),
+                'executed_at' => now(),
+                'operator_id' => $this->ppicUser->id,
+            ]);
+            \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $e->id, 'defect_type_id' => $dtBocor->id, 'qty' => 1]);
+        }
+
+        // WAITING_QC execution on bor must NOT appear in matrix, while RUSAK in top table remains accurate
+        $eWaitingQc = \App\Models\SandCastingStageExecution::create([
+            'sand_casting_casting_result_line_id' => $lineA->id,
+            'stage' => 'bor',
+            'checkpoint_code' => 'BOR_2',
+            'input_qty' => 9,
+            'good_qty' => 7,
+            'defect_qty' => 2,
+            'status' => \App\Models\SandCastingStageExecution::STATUS_WAITING_QC,
+            'physical_done_at' => now(),
+            'executed_at' => now(),
+            'operator_id' => $this->ppicUser->id,
+        ]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $eWaitingQc->id, 'defect_type_id' => $dtCekung->id, 'qty' => 2]);
+
+        // Other line (lineB) defect must NOT leak into lineA
+        $eOther = \App\Models\SandCastingStageExecution::create([
+            'sand_casting_casting_result_line_id' => $lineB->id,
+            'stage' => 'netto',
+            'checkpoint_code' => 'NETTO_CUT',
+            'input_qty' => 10,
+            'good_qty' => 5,
+            'defect_qty' => 5,
+            'status' => \App\Models\SandCastingStageExecution::STATUS_CONFIRMED,
+            'physical_done_at' => now(),
+            'executed_at' => now(),
+            'operator_id' => $this->ppicUser->id,
+        ]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $eOther->id, 'defect_type_id' => $dtCekung->id, 'qty' => 5]);
+
+        $response = $this->actingAs($this->ppicUser)->get(route('sand-casting.casting-results.kitir', [$result, $lineA]));
+        $response->assertOk();
+
+        $matrix = $response->viewData('defectMatrix');
+        $this->assertSame(3, $matrix['netto'][0]); // 2 + 1 CEKUNG (lineB's 5 excluded)
+        $this->assertSame(3, $matrix['netto'][4]); // KEROPOS
+        foreach (['bubut_od', 'bubut_cnc', 'bor', 'qc', 'gudang_jadi'] as $st) {
+            $this->assertSame(1, $matrix[$st][14]); // BOCOR = index 14
+        }
+        $this->assertArrayNotHasKey(0, $matrix['bor']); // WAITING_QC excluded
+
+        // Top process table RUSAK still includes both CONFIRMED + WAITING_QC physical executions (1 + 2 = 3)
+        $rows = collect($response->viewData('kitirRows'))->keyBy('stage');
+        $this->assertSame(3, $rows['bor']['rusak']);
+    }
+
+    public function test_kitir_autofill_defect_matrix_aliases_and_historical_categories_map_to_lainnya(): void
+    {
+        $plan = $this->createPlan();
+        $order = SandCastingCastingOrder::create(['casting_order_number' => 'PCOR-MAT-3', 'scheduled_date' => '2026-12-21', 'status' => 'ISSUED', 'created_by' => $this->ppicUser->id]);
+        $orderLine = $order->lines()->create(['production_plan_id' => $plan->id, 'qty_ordered' => 20, 'code' => $plan->code, 'item_name' => $plan->item_name]);
+        $result = SandCastingCastingResult::create(['heat_number' => 'H-MAT-3', 'cast_date' => '2026-12-21', 'recorded_by' => $this->ppicUser->id]);
+        $line = $result->lines()->create([
+            'sand_casting_casting_order_line_id' => $orderLine->id,
+            'production_plan_id' => $plan->id,
+            'traveler_number' => 'KTR-MAT-ALIAS',
+            'qty_good' => 20,
+        ]);
+
+        $dtIdBlongAlias = \App\Models\DefectType::create(['department' => 'netto', 'name' => 'ID. BLONG', 'is_active' => true]);
+        $dtDratAlias = \App\Models\DefectType::create(['department' => 'netto', 'name' => 'DRAT RUSAK', 'is_active' => true]);
+        $dtSerong = \App\Models\DefectType::create(['department' => 'bor', 'name' => 'SERONG BESAR', 'is_active' => false]);
+        $dtLegacyNetto = \App\Models\DefectType::create(['department' => 'netto', 'name' => 'GELEMBUNG ANGIN', 'is_active' => true]);
+
+        $exec = \App\Models\SandCastingStageExecution::create([
+            'sand_casting_casting_result_line_id' => $line->id,
+            'stage' => 'netto',
+            'checkpoint_code' => 'NETTO_CUT',
+            'input_qty' => 20,
+            'good_qty' => 11,
+            'defect_qty' => 9,
+            'status' => \App\Models\SandCastingStageExecution::STATUS_CONFIRMED,
+            'physical_done_at' => now(),
+            'executed_at' => now(),
+            'operator_id' => $this->ppicUser->id,
+        ]);
+
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $exec->id, 'defect_type_id' => $dtIdBlongAlias->id, 'qty' => 2]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $exec->id, 'defect_type_id' => $dtDratAlias->id, 'qty' => 1]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $exec->id, 'defect_type_id' => $dtSerong->id, 'qty' => 4]);
+        \App\Models\SandCastingStageExecutionDefect::create(['sand_casting_stage_execution_id' => $exec->id, 'defect_type_id' => $dtLegacyNetto->id, 'qty' => 2]);
+
+        $response = $this->actingAs($this->ppicUser)->get(route('sand-casting.casting-results.kitir', [$result, $line]));
+        $response->assertOk();
+
+        $matrix = $response->viewData('defectMatrix');
+        $this->assertSame(2, $matrix['netto'][1]);  // ID BLONG = index 1
+        $this->assertSame(1, $matrix['netto'][11]); // RUSAK DRAT = index 11
+        $this->assertSame(6, $matrix['netto'][15]); // LAINNYA = index 15 (4 SERONG BESAR + 2 GELEMBUNG ANGIN)
+        $this->assertSame(9, array_sum($matrix['netto'])); // total matches defect_qty without double counting
+
+        // Historical DB records remain unchanged
+        $this->assertDatabaseHas('defect_types', ['id' => $dtSerong->id, 'name' => 'SERONG BESAR']);
+        $this->assertDatabaseHas('defect_types', ['id' => $dtLegacyNetto->id, 'name' => 'GELEMBUNG ANGIN']);
     }
 }

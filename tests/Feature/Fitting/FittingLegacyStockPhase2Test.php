@@ -435,4 +435,75 @@ class FittingLegacyStockPhase2Test extends TestCase
         $this->assertSame('316', $stocks[1]->aisi);
         $this->assertSame('3"', $stocks[1]->size);
     }
+
+    public function test_22_print_sticker_renders_exact_90x50mm_data_rbac_and_cancelled_badge(): void
+    {
+        $this->actingAs($this->adminPpicPf)->post(route('fitting.legacy-stock.store'), [
+            'items' => [
+                [
+                    'production_plan_id' => $this->legacyPlan->id,
+                    'item_code' => 'IC-STK-1',
+                    'item_name' => 'ELBOW 90 SS304 KERANJANG A',
+                    'aisi' => '304',
+                    'size' => '2"',
+                    'heat_number' => 'HN-STK-001',
+                    'qty' => 45,
+                    'line_number' => 1,
+                    'opname_date' => '2026-12-23',
+                ],
+                [
+                    'production_plan_id' => $this->legacyPlan->id,
+                    'item_code' => 'IC-STK-2',
+                    'item_name' => 'TEE SS316 KERANJANG LAIN',
+                    'aisi' => '316',
+                    'size' => '3"',
+                    'heat_number' => 'HN-OTHER-999',
+                    'qty' => 88,
+                    'line_number' => 2,
+                    'opname_date' => '2026-12-23',
+                ],
+            ],
+        ])->assertRedirect(route('fitting.legacy-stock.index'));
+
+        $stockA = FittingLegacyStock::where('heat_number', 'HN-STK-001')->firstOrFail();
+        $stockB = FittingLegacyStock::where('heat_number', 'HN-OTHER-999')->firstOrFail();
+
+        // 1. Print A4 page contains Cetak Stiker Keranjang button + keeps Cetak Kitir (A4 Landscape)
+        $printA4Resp = $this->actingAs($this->adminPpicPf)->get(route('fitting.legacy-stock.print', $stockA));
+        $printA4Resp->assertOk();
+        $printA4Resp->assertSee('Cetak Stiker Keranjang');
+        $printA4Resp->assertSee(route('fitting.legacy-stock.print-sticker', $stockA), false);
+        $printA4Resp->assertSee('Cetak Kitir (A4 Landscape)');
+
+        // 2. Authorized user accesses sticker page (200 OK) with exact 90mm x 50mm CSS & isolated data
+        $stickerResp = $this->actingAs($this->adminPpicPf)->get(route('fitting.legacy-stock.print-sticker', $stockA));
+        $stickerResp->assertOk();
+        $stickerResp->assertSee('size: 90mm 50mm;', false);
+        $stickerResp->assertSee('margin: 0;', false);
+        $stickerResp->assertSee('width: 90mm;', false);
+        $stickerResp->assertSee('height: 50mm;', false);
+        $stickerResp->assertSee('HN-STK-001');
+        $stickerResp->assertSee('ELBOW 90 SS304 KERANJANG A');
+        $stickerResp->assertSee('45 PCS');
+        $stickerResp->assertSee('Browser Print');
+        $stickerResp->assertDontSee('HN-OTHER-999');
+        $stickerResp->assertDontSee('TEE SS316 KERANJANG LAIN');
+        $stickerResp->assertDontSee('DIBATALKAN');
+
+        // 3. Unauthorized user gets 403
+        $this->actingAs($this->spvNetto)
+            ->get(route('fitting.legacy-stock.print-sticker', $stockA))
+            ->assertForbidden();
+
+        // 4. CANCELLED record can still print sticker and displays DIBATALKAN badge
+        $this->actingAs($this->adminPpicPf)->post(route('fitting.legacy-stock.cancel', $stockA), [
+            'cancellation_reason' => 'Salah input opname',
+        ])->assertRedirect(route('fitting.legacy-stock.index'));
+
+        $cancelledResp = $this->actingAs($this->adminPpicPf)->get(route('fitting.legacy-stock.print-sticker', $stockA->fresh()));
+        $cancelledResp->assertOk();
+        $cancelledResp->assertSee('DIBATALKAN');
+        $cancelledResp->assertSee('HN-STK-001');
+        $cancelledResp->assertSee('45 PCS');
+    }
 }
