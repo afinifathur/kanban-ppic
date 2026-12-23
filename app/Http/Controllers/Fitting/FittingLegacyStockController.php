@@ -294,6 +294,48 @@ class FittingLegacyStockController extends Controller
     }
 
     /**
+     * Queue TSPL print job for thermal basket sticker (90x50 mm).
+     */
+    public function queueThermalPrint(FittingLegacyStock $legacyStock): JsonResponse
+    {
+        $this->authService->authorizeLegacyStock(auth()->user());
+
+        $renderer = new \App\Services\Barcode\Renderers\FittingLegacyStockLabelTsplRenderer;
+        $payloadTspl = $renderer->render($legacyStock);
+        $payloadHash = hash('sha256', $payloadTspl);
+        $templateType = \App\Services\Barcode\Renderers\FittingLegacyStockLabelTsplRenderer::TEMPLATE_TYPE;
+        $printerName = config('lost_wax.printer_name', 'TSC TE200');
+        $printJobService = new \App\Services\Barcode\PrintJobService;
+
+        $job = DB::transaction(function () use ($printJobService, $payloadTspl, $payloadHash, $printerName, $templateType) {
+            $existingJob = \App\Models\PrintJob::where('template_type', $templateType)
+                ->where('payload_hash', $payloadHash)
+                ->where('status', 'pending')
+                ->where('created_at', '>=', now()->subSeconds(15))
+                ->lockForUpdate()
+                ->first();
+
+            if ($existingJob) {
+                return $existingJob;
+            }
+
+            return $printJobService->createTscJob(
+                $payloadTspl,
+                $printerName,
+                $templateType,
+                1
+            );
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Stiker keranjang untuk Heat [{$legacyStock->heat_number}] berhasil masuk antrean printer thermal ({$printerName}).",
+            'job_id' => $job->id,
+            'template_type' => $templateType,
+        ]);
+    }
+
+    /**
      * Build 6-stage Fitting checkpoint rows from actual FittingStageExecution history.
      *
      * @return array<int, array<string, mixed>>

@@ -486,16 +486,46 @@ class FittingLegacyStockPhase2Test extends TestCase
         $stickerResp->assertSee('ELBOW 90 SS304 KERANJANG A');
         $stickerResp->assertSee('45 PCS');
         $stickerResp->assertSee('Browser Print');
+        $stickerResp->assertSee('Cetak ke TSC');
+        $stickerResp->assertSee('queueDirectTsc()');
         $stickerResp->assertDontSee('HN-OTHER-999');
         $stickerResp->assertDontSee('TEE SS316 KERANJANG LAIN');
         $stickerResp->assertDontSee('DIBATALKAN');
 
-        // 3. Unauthorized user gets 403
+        // 3. Unauthorized user gets 403 for sticker view & thermal queue
         $this->actingAs($this->spvNetto)
             ->get(route('fitting.legacy-stock.print-sticker', $stockA))
             ->assertForbidden();
+        $this->actingAs($this->spvNetto)
+            ->postJson(route('fitting.legacy-stock.print-thermal', $stockA))
+            ->assertForbidden();
 
-        // 4. CANCELLED record can still print sticker and displays DIBATALKAN badge
+        // 4. Queue thermal print creates 90x50 mm TSPL PrintJob and prevents duplicate submission within 15s
+        $queueResp1 = $this->actingAs($this->adminPpicPf)
+            ->postJson(route('fitting.legacy-stock.print-thermal', $stockA));
+        $queueResp1->assertOk()
+            ->assertJson(['success' => true]);
+        $jobId = $queueResp1->json('job_id');
+
+        $job = \App\Models\PrintJob::findOrFail($jobId);
+        $this->assertSame('FITTING_LEGACY_BASKET_LABEL_90X50', $job->template_type);
+        $this->assertSame('pending', $job->status);
+        $this->assertSame(1, $job->copies);
+        $this->assertStringContainsString('SIZE 90 mm, 50 mm', $job->payload_tspl);
+        $this->assertStringContainsString('HN-STK-001', $job->payload_tspl);
+        $this->assertStringContainsString('ELBOW 90 SS304 KERANJANG A', $job->payload_tspl);
+        $this->assertStringContainsString('45 PCS', $job->payload_tspl);
+        $this->assertStringNotContainsString('DIBATALKAN', $job->payload_tspl);
+        $this->assertStringNotContainsString('HN-OTHER-999', $job->payload_tspl);
+
+        // Rapid duplicate click returns same job_id without creating a second pending job
+        $queueResp2 = $this->actingAs($this->adminPpicPf)
+            ->postJson(route('fitting.legacy-stock.print-thermal', $stockA));
+        $queueResp2->assertOk()
+            ->assertJson(['success' => true, 'job_id' => $jobId]);
+        $this->assertSame(1, \App\Models\PrintJob::where('template_type', 'FITTING_LEGACY_BASKET_LABEL_90X50')->count());
+
+        // 5. CANCELLED record can still print sticker & queue thermal print with DIBATALKAN marker
         $this->actingAs($this->adminPpicPf)->post(route('fitting.legacy-stock.cancel', $stockA), [
             'cancellation_reason' => 'Salah input opname',
         ])->assertRedirect(route('fitting.legacy-stock.index'));
@@ -505,5 +535,14 @@ class FittingLegacyStockPhase2Test extends TestCase
         $cancelledResp->assertSee('DIBATALKAN');
         $cancelledResp->assertSee('HN-STK-001');
         $cancelledResp->assertSee('45 PCS');
+
+        $cancelledQueueResp = $this->actingAs($this->adminPpicPf)
+            ->postJson(route('fitting.legacy-stock.print-thermal', $stockA->fresh()));
+        $cancelledQueueResp->assertOk()->assertJson(['success' => true]);
+        $cancelledJob = \App\Models\PrintJob::findOrFail($cancelledQueueResp->json('job_id'));
+        $this->assertNotSame($jobId, $cancelledJob->id);
+        $this->assertStringContainsString('SIZE 90 mm, 50 mm', $cancelledJob->payload_tspl);
+        $this->assertStringContainsString('DIBATALKAN', $cancelledJob->payload_tspl);
+        $this->assertStringContainsString('HN-STK-001', $cancelledJob->payload_tspl);
     }
 }

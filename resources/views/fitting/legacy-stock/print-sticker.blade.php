@@ -6,6 +6,7 @@
     <title>Stiker Keranjang - {{ $stock->heat_number }}</title>
     <script src="{{ asset('js/tailwindcss.js') }}"></script>
     <link rel="stylesheet" href="{{ asset('css/all.min.css') }}">
+    <script src="{{ asset('js/sweetalert2.all.min.js') }}"></script>
     <style>
         * {
             box-sizing: border-box;
@@ -176,11 +177,19 @@
             <i class="fas fa-arrow-left mr-1.5"></i> Kembali
         </a>
 
-        <button type="button"
-                onclick="window.print()"
-                class="inline-flex items-center px-3 py-1.5 rounded bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold transition-colors">
-            <i class="fas fa-print mr-1.5"></i> Browser Print
-        </button>
+        <div class="flex items-center gap-2">
+            <button type="button"
+                    id="btn-queue-tsc"
+                    onclick="queueDirectTsc()"
+                    class="inline-flex items-center px-2.5 py-1.5 rounded bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold transition-colors">
+                <i class="fas fa-print mr-1"></i> Cetak ke TSC
+            </button>
+            <button type="button"
+                    onclick="window.print()"
+                    class="inline-flex items-center px-2.5 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold transition-colors">
+                <i class="fas fa-desktop mr-1"></i> Browser Print
+            </button>
+        </div>
     </div>
 
     <!-- 90mm x 50mm Basket Sticker -->
@@ -205,5 +214,54 @@
             <span class="qty-value">{{ number_format($stock->qty, 0, ',', '.') }} PCS</span>
         </div>
     </div>
+
+    <script>
+        async function queueDirectTsc() {
+            const btn = document.getElementById('btn-queue-tsc');
+            if (!btn || btn.disabled) return;
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i> Mengirim...';
+
+            try {
+                const response = await fetch("{{ route('fitting.legacy-stock.print-thermal', $stock) }}", {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({})
+                });
+
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+                    Swal.fire({
+                        icon: 'success',
+                        title: 'Antrean Cetak Berhasil',
+                        text: result.message || 'Stiker berhasil dikirim ke antrean cetak printer thermal TSC TE200.',
+                        timer: 2500,
+                        showConfirmButton: false
+                    });
+                } else {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal Mengirim Cetakan',
+                        text: result.message || 'Terjadi kesalahan saat memproses antrean cetak.',
+                    });
+                }
+            } catch (error) {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Kesalahan Jaringan',
+                    text: 'Tidak dapat menghubungi server. Periksa koneksi Anda.',
+                });
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-print mr-1"></i> Cetak ke TSC';
+            }
+        }
+    </script>
 </body>
 </html>
