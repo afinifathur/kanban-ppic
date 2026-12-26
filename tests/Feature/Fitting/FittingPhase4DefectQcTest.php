@@ -142,21 +142,18 @@ class FittingPhase4DefectQcTest extends TestCase
         $this->defectService = app(FittingDefectService::class);
         $this->quantityResolver = app(FittingQuantityResolverService::class);
 
-        $this->defectPorosity = DefectType::create([
-            'department' => FittingItem::STAGE_NETTO_PF,
-            'name' => 'Porosity PF',
-            'is_active' => true,
-        ]);
-        $this->defectRetak = DefectType::create([
-            'department' => FittingItem::STAGE_NETTO_PF,
-            'name' => 'Retak PF',
-            'is_active' => true,
-        ]);
-        $this->defectInactive = DefectType::create([
-            'department' => FittingItem::STAGE_NETTO_PF,
-            'name' => 'Legacy Inactive PF',
-            'is_active' => false,
-        ]);
+        $this->defectPorosity = DefectType::firstOrCreate(
+            ['department' => DefectType::FITTING_CANONICAL_DEPARTMENT, 'name' => 'KEROPOS'],
+            ['is_active' => true]
+        );
+        $this->defectRetak = DefectType::firstOrCreate(
+            ['department' => DefectType::FITTING_CANONICAL_DEPARTMENT, 'name' => 'PUTUS COR'],
+            ['is_active' => true]
+        );
+        $this->defectInactive = DefectType::firstOrCreate(
+            ['department' => DefectType::FITTING_CANONICAL_DEPARTMENT, 'name' => 'RUSAK VIEW'],
+            ['is_active' => false]
+        );
     }
 
     protected function tearDown(): void
@@ -1018,7 +1015,6 @@ class FittingPhase4DefectQcTest extends TestCase
                 'defects' => [['defect_type_id' => $this->defectPorosity->id, 'qty' => 1]],
             ])->assertForbidden();
             $this->actingAs($unauth)->postJson(route('fitting.qc-defects.verify', $exec), ['defects' => []])->assertForbidden();
-            $this->actingAs($unauth)->postJson(route('fitting.qc-defects.return', $exec), ['reason' => 'No'])->assertForbidden();
             $this->actingAs($unauth)->postJson(route('fitting.qc-defects.reopen', $exec), ['reason' => 'No'])->assertForbidden();
         }
 
@@ -1044,7 +1040,13 @@ class FittingPhase4DefectQcTest extends TestCase
             ->assertJsonPath('data.defect_qty', 6)
             ->assertJsonPath('data.effective_good_qty', 44);
 
-        // Admin QC Fitting passes PreventQcMutation ONLY for these 3 Fitting QC routes!
+        // Admin QC Fitting passes PreventQcMutation for Fitting QC routes (save-draft, verify, reopen), while return endpoint is removed
+        $this->actingAs($this->adminQcFitting)
+            ->get(route('fitting.qc-defects.index'))
+            ->assertOk()
+            ->assertDontSee('Kembalikan ke PPIC')
+            ->assertDontSee('qcReturnModal');
+
         $this->actingAs($this->adminQcFitting)
             ->postJson(route('fitting.qc-defects.save-draft', $exec), [
                 'defects' => [['defect_type_id' => $this->defectPorosity->id, 'qty' => 4]],
@@ -1054,16 +1056,14 @@ class FittingPhase4DefectQcTest extends TestCase
             ->assertJsonPath('data.draft_qty', 4);
 
         $this->actingAs($this->adminQcFitting)
-            ->postJson(route('fitting.qc-defects.return', $exec), [
+            ->postJson("/fitting/qc-defects/{$exec->id}/return", [
                 'reason' => 'Jumlah fisik sebenarnya 5 PCS',
             ])
-            ->assertOk()
-            ->assertJsonPath('success', true)
-            ->assertJsonPath('data.status', FittingStageExecution::STATUS_WAITING_DEFECT);
+            ->assertNotFound();
 
         $this->actingAs($this->adminPpicPf)
-            ->postJson(route('fitting.defects.record', $exec), [
-                'defect_qty' => 5,
+            ->postJson(route('fitting.defects.adjust', $exec), [
+                'adjustment_qty' => -1,
                 'notes' => 'Koreksi jadi 5 PCS',
             ])
             ->assertOk()

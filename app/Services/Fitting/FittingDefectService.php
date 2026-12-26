@@ -352,7 +352,8 @@ class FittingDefectService
                 throw new InvalidArgumentException('Tidak dapat menyimpan draft rincian cacat karena total defect adalah 0 PCS.');
             }
 
-            [$validatedDefects, $totalBreakdown] = $this->validateDefectBreakdown($defects, $execution->stage);
+            $existingTypeIds = $execution->defects()->pluck('defect_type_id')->map(fn ($id) => (int) $id)->all();
+            [$validatedDefects, $totalBreakdown] = $this->validateDefectBreakdown($defects, $execution->stage, $existingTypeIds);
 
             if ($totalBreakdown <= 0) {
                 throw new InvalidArgumentException('Total kuantitas draft rincian cacat harus lebih dari 0 PCS.');
@@ -418,7 +419,8 @@ class FittingDefectService
                 throw new InvalidArgumentException('Eksekusi dengan defect 0 PCS tidak memerlukan verifikasi QC.');
             }
 
-            [$validatedDefects, $totalBreakdown] = $this->validateDefectBreakdown($defects, $execution->stage);
+            $existingTypeIds = $execution->defects()->pluck('defect_type_id')->map(fn ($id) => (int) $id)->all();
+            [$validatedDefects, $totalBreakdown] = $this->validateDefectBreakdown($defects, $execution->stage, $existingTypeIds);
 
             if ($totalBreakdown !== (int) $execution->defect_qty) {
                 throw new InvalidArgumentException(
@@ -760,11 +762,14 @@ class FittingDefectService
     }
 
     /**
-     * Validate breakdown array against master `defect_types`.
+     * Validate breakdown array against master canonical Fitting `defect_types`.
+     * Preserves already-attached historical defect_type_ids on the execution while strictly
+     * enforcing active canonical categories for any newly submitted defect_type_id.
      *
+     * @param  list<int>  $existingTypeIds
      * @return array{0: list<array{defect_type_id: int, qty: int, notes: string|null}>, 1: int}
      */
-    protected function validateDefectBreakdown(array $defects, string $stage): array
+    protected function validateDefectBreakdown(array $defects, string $stage, array $existingTypeIds = []): array
     {
         if (empty($defects)) {
             throw new InvalidArgumentException('Rincian jenis kerusakan (defects) wajib diisi.');
@@ -785,12 +790,18 @@ class FittingDefectService
                 throw new InvalidArgumentException("Master jenis kerusakan dengan ID {$typeId} tidak ditemukan.");
             }
 
-            if (! $defectType->is_active) {
-                throw new InvalidArgumentException("Master jenis kerusakan '{$defectType->name}' sudah nonaktif dan tidak dapat dipilih.");
-            }
+            if (! in_array($typeId, $existingTypeIds, true)) {
+                if (! $defectType->is_active) {
+                    throw new InvalidArgumentException("Master jenis kerusakan '{$defectType->name}' sudah nonaktif dan tidak dapat dipilih.");
+                }
 
-            if ($defectType->department !== 'fitting' && ! in_array($defectType->department, \App\Models\FittingItem::STAGES, true)) {
-                throw new InvalidArgumentException("Master jenis kerusakan '{$defectType->name}' bukan jenis kerusakan resmi Fitting.");
+                if ($defectType->department !== DefectType::FITTING_CANONICAL_DEPARTMENT) {
+                    throw new InvalidArgumentException("Master jenis kerusakan '{$defectType->name}' bukan jenis kerusakan resmi Fitting.");
+                }
+
+                if (! in_array($defectType->name, DefectType::FITTING_STANDARD_CATEGORIES, true)) {
+                    throw new InvalidArgumentException("Master jenis kerusakan '{$defectType->name}' bukan bagian dari 17 kategori canonical resmi Fitting.");
+                }
             }
 
             $validated[] = [
@@ -816,6 +827,106 @@ class FittingDefectService
         }
 
         return $parsed->toDateString();
+    }
+
+    /**
+     * Mobile QC Classification wrapper with optimistic concurrency (HTTP 409) and 24-hour idempotency.
+     * Delegates core validation & persistence directly to saveQcBreakdownDraft() / verifyQcBreakdown().
+     *
+     * @param  array<int, array{defect_type_id: int, qty: int, notes?: string|null}>  $defects
+     * @return array{execution: FittingStageExecution, action: string}
+     *
+     * @throws \Illuminate\Auth\Access\AuthorizationException
+     * @throws InvalidArgumentException
+     * @throws \RuntimeException
+     */
+    public function submitMobileQcClassification(
+        int|FittingStageExecution $executionOrId,
+        string $mode,
+        array $defects,
+        ?int $expectedDefectQty,
+        User $user,
+        ?string $notes = null,
+        ?string $inspectionDate = null,
+        ?string $idempotencyKey = null
+    ): array {
+        $this->authService->authorizeVerifyQc($user);
+
+        if (! in_array($mode, ['draft', 'verify'], true)) {
+            throw new InvalidArgumentException("Mode klasifikasi QC '{$mode}' tidak valid.");
+        }
+
+        $trimmedKey = $idempotencyKey !== null && trim($idempotencyKey) !== '' ? trim($idempotencyKey) : null;
+        $normalizedDefects = array_values(array_map(fn ($d) => [
+            'defect_type_id' => (int) ($d['defect_type_id'] ?? 0),
+            'qty' => (int) ($d['qty'] ?? 0),
+            'notes' => isset($d['notes']) && trim((string) $d['notes']) !== '' ? trim((string) $d['notes']) : null,
+        ], $defects));
+        usort($normalizedDefects, fn ($a, $b) => $a['defect_type_id'] <=> $b['defect_type_id']);
+        $payloadHash = sha1(json_encode([
+            'defects' => $normalizedDefects,
+            'inspection_date' => $inspectionDate,
+            'notes' => $notes !== null && trim($notes) !== '' ? trim($notes) : null,
+        ]));
+
+        return DB::transaction(function () use (
+            $executionOrId,
+            $mode,
+            $defects,
+            $expectedDefectQty,
+            $user,
+            $notes,
+            $inspectionDate,
+            $trimmedKey,
+            $payloadHash
+        ) {
+            [$item, $execution] = $this->lockItemAndExecutions($executionOrId);
+
+            if ($trimmedKey !== null) {
+                $cacheKey = 'fitting_qc_mobile_idem:'.sha1($trimmedKey);
+                $cached = \Illuminate\Support\Facades\Cache::get($cacheKey);
+                if (is_array($cached)) {
+                    if ((int) ($cached['execution_id'] ?? 0) !== (int) $execution->id) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan pada eksekusi PFKTR lain.");
+                    }
+                    if (($cached['mode'] ?? '') !== $mode || ($cached['payload_hash'] ?? '') !== $payloadHash) {
+                        throw new InvalidArgumentException("Idempotency key '{$trimmedKey}' telah digunakan dengan data klasifikasi berbeda.");
+                    }
+
+                    $execution->load(['fittingItem', 'operator', 'defectEnteredBy', 'qcVerifiedBy', 'defects.defectType', 'defectLogs.user']);
+
+                    return [
+                        'execution' => $execution,
+                        'action' => 'IDEMPOTENT_REPLAY',
+                    ];
+                }
+            }
+
+            $actualDefectQty = (int) $execution->defect_qty;
+            if ($expectedDefectQty !== null && $actualDefectQty !== $expectedDefectQty) {
+                throw new \RuntimeException(
+                    "Kuantitas defect PPIC pada {$item->traveler_number} ({$execution->stage}) telah berubah dari {$expectedDefectQty} menjadi {$actualDefectQty} PCS. Sinkronkan ulang data sebelum menyimpan.",
+                    409
+                );
+            }
+
+            $updated = $mode === 'draft'
+                ? $this->saveQcBreakdownDraft($execution, $defects, $user, $notes, $inspectionDate)
+                : $this->verifyQcBreakdown($execution, $defects, $user, $notes, $inspectionDate);
+
+            if ($trimmedKey !== null) {
+                \Illuminate\Support\Facades\Cache::put('fitting_qc_mobile_idem:'.sha1($trimmedKey), [
+                    'execution_id' => (int) $updated->id,
+                    'mode' => $mode,
+                    'payload_hash' => $payloadHash,
+                ], now()->addHours(24));
+            }
+
+            return [
+                'execution' => $updated,
+                'action' => $mode === 'draft' ? 'SAVED_DRAFT' : 'VERIFIED',
+            ];
+        });
     }
 
     protected function createDefectLogSafe(FittingStageExecution $execution, array $payload): void

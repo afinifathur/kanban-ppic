@@ -336,4 +336,49 @@ class LostWaxKitirResolverService
 
         return $rows;
     }
+
+    /**
+     * Build the stage x canonical-defect matrix from CONFIRMED FittingStageExecutions
+     * on the kitir's active FittingItem.
+     *
+     * @return array<string, array<int, int>>
+     */
+    public function buildFittingDefectMatrix(?LostWaxKitir $kitir = null): array
+    {
+        $fittingItem = $kitir?->activeFittingItem;
+        if (! $fittingItem) {
+            return [];
+        }
+
+        $fittingItem->loadMissing('stageExecutions.defects.defectType');
+
+        $matrix = [];
+        $confirmedExecutions = $fittingItem->stageExecutions
+            ->where('status', \App\Models\FittingStageExecution::STATUS_CONFIRMED);
+
+        foreach ($confirmedExecutions as $exec) {
+            $stage = (string) $exec->stage;
+
+            foreach ($exec->defects as $defect) {
+                $qty = (int) $defect->qty;
+                if ($qty <= 0) {
+                    continue;
+                }
+
+                $defectType = $defect->defectType;
+                if (! $defectType || $defectType->department !== \App\Models\DefectType::FITTING_CANONICAL_DEPARTMENT) {
+                    continue;
+                }
+
+                $canonicalIndex = \App\Models\DefectType::canonicalFittingIndex($defectType->name);
+                if ($canonicalIndex === null) {
+                    continue;
+                }
+
+                $matrix[$stage][$canonicalIndex] = ($matrix[$stage][$canonicalIndex] ?? 0) + $qty;
+            }
+        }
+
+        return $matrix;
+    }
 }

@@ -143,14 +143,12 @@ class FittingQcDefectController extends Controller
             return $exec;
         });
 
-        // Master defect types for Fitting (active only; universal department 'fitting' or stage-specific)
-        $allActiveFittingDefects = \App\Models\DefectType::active()
-            ->where(function ($q) {
-                $q->where('department', 'fitting')
-                    ->orWhereIn('department', FittingItem::STAGES);
-            })
-            ->orderBy('name')
-            ->get();
+        // Master defect types for Fitting (17 canonical active categories only)
+        $canonicalOrder = array_flip(\App\Models\DefectType::FITTING_STANDARD_CATEGORIES);
+        $allActiveFittingDefects = \App\Models\DefectType::fittingCanonicalActive()
+            ->get()
+            ->sortBy(fn ($dt) => $canonicalOrder[$dt->name] ?? 999)
+            ->values();
 
         $universalDefectList = $allActiveFittingDefects->map(fn ($dt) => [
             'id' => (int) $dt->id,
@@ -505,5 +503,400 @@ class FittingQcDefectController extends Controller
 
             return back()->withInput()->with('error', 'Terjadi kesalahan sistem: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Render the mobile-friendly Android QC Defect Classification & Near Real-Time interface for Fitting.
+     */
+    public function mobile(): View
+    {
+        $user = auth()->user();
+
+        try {
+            $this->authorizationService->authorizeVerifyQc($user);
+        } catch (AuthorizationException $e) {
+            abort(403, $e->getMessage());
+        }
+
+        $canonicalOrder = array_flip(\App\Models\DefectType::FITTING_STANDARD_CATEGORIES);
+        $universalDefectList = \App\Models\DefectType::fittingCanonicalActive()
+            ->get()
+            ->sortBy(fn ($dt) => $canonicalOrder[$dt->name] ?? 999)
+            ->values()
+            ->map(fn ($dt) => [
+                'id' => (int) $dt->id,
+                'name' => $dt->name,
+                'department' => $dt->department,
+            ])
+            ->values()
+            ->all();
+
+        $defectTypesMap = [];
+        foreach (FittingItem::STAGES as $stageKey) {
+            $defectTypesMap[$stageKey] = $universalDefectList;
+        }
+
+        return view('fitting.qc-defects.mobile', [
+            'stages' => FittingItem::STAGES,
+            'stageLabels' => FittingStageAuthorizationService::STAGE_LABELS,
+            'defectTypesMap' => $defectTypesMap,
+            'feedUrl' => route('fitting.qc-defects.mobile-feed'),
+            'lookupKtrBaseUrl' => url('/fitting/qc-defects/lookup-ktr'),
+            'saveDraftUrlTemplate' => route('fitting.qc-defects.mobile-save-draft', ['execution' => '__EXECUTION_ID__']),
+            'verifyUrlTemplate' => route('fitting.qc-defects.mobile-verify', ['execution' => '__EXECUTION_ID__']),
+            'reopenUrlTemplate' => route('fitting.qc-defects.reopen', ['execution' => '__EXECUTION_ID__']),
+            'desktopUrl' => route('fitting.qc-defects.index'),
+        ]);
+    }
+
+    /**
+     * Lightweight near real-time polling endpoint for Mobile QC Fitting queue & summary.
+     */
+    public function mobileFeed(Request $request): JsonResponse
+    {
+        $user = auth()->user();
+
+        try {
+            $this->authorizationService->authorizeVerifyQc($user);
+        } catch (AuthorizationException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        }
+
+        $rawStage = $request->query('stage');
+        $canonicalStage = null;
+        if (is_string($rawStage) && trim($rawStage) !== '' && trim($rawStage) !== 'all') {
+            $canonicalStage = FittingStageAuthorizationService::normalizeStage(trim($rawStage));
+        }
+
+        $search = is_string($request->query('search')) ? trim($request->query('search')) : '';
+
+        $baseActiveQuery = fn () => FittingStageExecution::query()
+            ->where('defect_qty', '>', 0)
+            ->whereHas('fittingItem', fn ($q) => $q->where('status', FittingItem::STATUS_ACTIVE));
+
+        $waitingAgg = $baseActiveQuery()
+            ->where('status', FittingStageExecution::STATUS_WAITING_QC)
+            ->selectRaw('stage, COUNT(*) as cnt, COALESCE(SUM(defect_qty), 0) as pcs, MAX(updated_at) as max_updated')
+            ->groupBy('stage')
+            ->get();
+
+        $stageCounts = array_fill_keys(FittingItem::STAGES, 0);
+        $waitingCount = 0;
+        $waitingPcs = 0;
+        $maxUpdated = '';
+        foreach ($waitingAgg as $row) {
+            $stageCounts[$row->stage] = (int) $row->cnt;
+            $waitingCount += (int) $row->cnt;
+            $waitingPcs += (int) $row->pcs;
+            if ((string) $row->max_updated > $maxUpdated) {
+                $maxUpdated = (string) $row->max_updated;
+            }
+        }
+
+        $todayVerifiedCount = $baseActiveQuery()
+            ->where('status', FittingStageExecution::STATUS_CONFIRMED)
+            ->whereDate('qc_verified_at', now()->toDateString())
+            ->count();
+
+        $applySearch = function ($q) use ($search) {
+            if ($search === '') {
+                return;
+            }
+            $q->whereHas('fittingItem', function ($itemQ) use ($search) {
+                $itemQ->where('traveler_number', 'like', "%{$search}%")
+                    ->orWhere('heat_number', 'like', "%{$search}%")
+                    ->orWhere('production_code', 'like', "%{$search}%")
+                    ->orWhere('item_code', 'like', "%{$search}%")
+                    ->orWhere('item_name', 'like', "%{$search}%")
+                    ->orWhere('customer', 'like', "%{$search}%");
+            });
+        };
+
+        $queueQuery = $baseActiveQuery()
+            ->where('status', FittingStageExecution::STATUS_WAITING_QC)
+            ->with([
+                'fittingItem.stageExecutions',
+                'fittingItem.productionPlan',
+                'operator',
+                'defectEnteredBy',
+                'qcVerifiedBy',
+                'defects.defectType',
+                'defectLogs.user',
+            ])
+            ->orderBy('defect_entered_at', 'asc')
+            ->orderBy('id', 'asc');
+
+        if ($canonicalStage !== null) {
+            $queueQuery->where('stage', $canonicalStage);
+        }
+        $applySearch($queueQuery);
+
+        $queue = $queueQuery->limit(50)->get()
+            ->map(fn (FittingStageExecution $exec) => $this->formatMobileQcCard($exec))
+            ->filter()
+            ->values()
+            ->all();
+
+        $historyQuery = $baseActiveQuery()
+            ->where('status', FittingStageExecution::STATUS_CONFIRMED)
+            ->with([
+                'fittingItem.stageExecutions',
+                'fittingItem.productionPlan',
+                'operator',
+                'defectEnteredBy',
+                'qcVerifiedBy',
+                'defects.defectType',
+                'defectLogs.user',
+            ])
+            ->orderByDesc('qc_verified_at')
+            ->orderByDesc('id');
+
+        if ($canonicalStage !== null) {
+            $historyQuery->where('stage', $canonicalStage);
+        }
+        $applySearch($historyQuery);
+
+        $recentConfirmed = $historyQuery->limit(20)->get()
+            ->map(fn (FittingStageExecution $exec) => $this->formatMobileQcCard($exec))
+            ->filter()
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'summary' => [
+                    'waiting_count' => $waitingCount,
+                    'waiting_pcs' => $waitingPcs,
+                    'today_verified_count' => $todayVerifiedCount,
+                    'stage_counts' => $stageCounts,
+                    'max_updated' => $maxUpdated,
+                ],
+                'queue' => $queue,
+                'recent_confirmed' => $recentConfirmed,
+            ],
+        ]);
+    }
+
+    /**
+     * Lookup active FittingItem by traveler_number (PFKTR) for Mobile QC scanner.
+     */
+    public function lookupKtr(string $travelerNumber): JsonResponse
+    {
+        $user = auth()->user();
+
+        try {
+            $this->authorizationService->authorizeVerifyQc($user);
+        } catch (AuthorizationException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        }
+
+        $cleaned = strtoupper(urldecode(trim($travelerNumber)));
+        if ($cleaned === '') {
+            return response()->json(['success' => false, 'message' => 'Nomor PFKTR wajib diisi.'], 422);
+        }
+
+        $item = FittingItem::with([
+            'productionPlan',
+            'stageExecutions' => fn ($q) => $q->orderBy('executed_at', 'asc')->orderBy('id', 'asc')
+                ->with(['operator', 'defectEnteredBy', 'qcVerifiedBy', 'defects.defectType', 'defectLogs.user']),
+        ])
+            ->where('status', FittingItem::STATUS_ACTIVE)
+            ->where('traveler_number', $cleaned)
+            ->first();
+
+        if (! $item) {
+            return response()->json(['success' => false, 'message' => "PFKTR aktif '{$cleaned}' tidak ditemukan."], 404);
+        }
+
+        $executions = [];
+        foreach ($item->stageExecutions as $exec) {
+            if ((int) $exec->defect_qty <= 0) {
+                continue;
+            }
+            if (! in_array($exec->status, [
+                FittingStageExecution::STATUS_WAITING_QC,
+                FittingStageExecution::STATUS_CONFIRMED,
+                FittingStageExecution::STATUS_REOPENED_FOR_CORRECTION,
+            ], true)) {
+                continue;
+            }
+            $exec->setRelation('fittingItem', $item);
+            $executions[] = $this->formatMobileQcCard($exec);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'traveler_number' => $item->traveler_number,
+                'production_code' => $item->production_code ?? $item->productionPlan?->code ?? '-',
+                'item_name' => $item->item_name ?? $item->productionPlan?->item_name ?? '-',
+                'customer' => $item->customer ?? $item->productionPlan?->customer ?? '-',
+                'heat_number' => $item->heat_number ?? '-',
+                'line_number' => $item->productionPlan?->line_number ?? '-',
+                'executions' => array_values(array_filter($executions)),
+            ],
+        ]);
+    }
+
+    /**
+     * Save partial QC classification draft on mobile with expected_defect_qty & idempotency.
+     */
+    public function mobileSaveDraft(Request $request, FittingStageExecution $execution): JsonResponse
+    {
+        return $this->handleMobileQcSubmit($request, $execution, 'draft');
+    }
+
+    /**
+     * Confirm final QC classification on mobile with expected_defect_qty & idempotency.
+     */
+    public function mobileVerify(Request $request, FittingStageExecution $execution): JsonResponse
+    {
+        return $this->handleMobileQcSubmit($request, $execution, 'verify');
+    }
+
+    protected function handleMobileQcSubmit(Request $request, FittingStageExecution $execution, string $mode): JsonResponse
+    {
+        $user = auth()->user();
+
+        try {
+            $this->authorizationService->authorizeVerifyQc($user);
+
+            $rules = [
+                'expected_defect_qty' => 'nullable|integer|min:0',
+                'inspection_date' => 'nullable|date|before_or_equal:today',
+                'defects' => $mode === 'draft' ? 'required|array|min:1' : 'nullable|array',
+                'defects.*.defect_type_id' => 'required_with:defects|integer|exists:defect_types,id',
+                'defects.*.qty' => 'required_with:defects|integer|min:1',
+                'defects.*.notes' => 'nullable|string|max:255',
+                'notes' => 'nullable|string|max:500',
+                'idempotency_key' => 'nullable|string|max:64',
+            ];
+
+            $validated = $request->validate($rules, [
+                'defects.required' => 'Rincian jenis kerusakan wajib diisi untuk menyimpan draft.',
+                'defects.*.defect_type_id.required_with' => 'Jenis kerusakan wajib dipilih.',
+                'defects.*.defect_type_id.exists' => 'Jenis kerusakan tidak valid.',
+                'defects.*.qty.required_with' => 'Kuantitas kerusakan wajib diisi.',
+                'defects.*.qty.min' => 'Kuantitas kerusakan minimal 1 PCS.',
+            ]);
+
+            $idempotencyKey = $request->header('X-Idempotency-Key') ?? ($validated['idempotency_key'] ?? null);
+
+            $result = $this->defectService->submitMobileQcClassification(
+                executionOrId: $execution,
+                mode: $mode,
+                defects: $validated['defects'] ?? [],
+                expectedDefectQty: isset($validated['expected_defect_qty']) ? (int) $validated['expected_defect_qty'] : null,
+                user: $user,
+                notes: $validated['notes'] ?? null,
+                inspectionDate: $validated['inspection_date'] ?? null,
+                idempotencyKey: $idempotencyKey
+            );
+
+            /** @var FittingStageExecution $updated */
+            $updated = $result['execution'];
+            $pfktr = $updated->fittingItem?->traveler_number ?? 'PFKTR';
+            $draftQty = (int) $updated->defects->sum('qty');
+
+            $message = match ($result['action']) {
+                'IDEMPOTENT_REPLAY' => "Request duplikat terdeteksi. Data QC {$pfktr} tetap aman ({$draftQty}/{$updated->defect_qty} PCS).",
+                'SAVED_DRAFT' => "Draft QC {$pfktr} tersimpan ({$draftQty}/{$updated->defect_qty} PCS).",
+                default => "Verifikasi QC {$pfktr} berhasil dikonfirmasi ({$updated->defect_qty} PCS). Status: CONFIRMED.",
+            };
+
+            return response()->json([
+                'success' => true,
+                'message' => $message,
+                'data' => [
+                    'execution_id' => $updated->id,
+                    'action' => $result['action'],
+                    'traveler_number' => $pfktr,
+                    'stage' => $updated->stage,
+                    'defect_qty' => (int) $updated->defect_qty,
+                    'draft_qty' => $draftQty,
+                    'status' => $updated->status,
+                    'qc_verified_at' => $updated->qc_verified_at?->format('Y-m-d H:i:s'),
+                    'defects' => $updated->defects->map(fn ($d) => [
+                        'id' => $d->id,
+                        'defect_type_id' => $d->defect_type_id,
+                        'defect_name' => $d->defectType?->name,
+                        'qty' => (int) $d->qty,
+                        'notes' => $d->notes,
+                    ])->values()->all(),
+                ],
+            ]);
+        } catch (AuthorizationException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validasi data gagal.',
+                'errors' => $e->errors(),
+            ], 422);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            if ($e->getCode() === 409) {
+                $fresh = FittingStageExecution::find($execution->id);
+
+                return response()->json([
+                    'success' => false,
+                    'conflict' => true,
+                    'latest_defect_qty' => $fresh ? (int) $fresh->defect_qty : null,
+                    'latest_status' => $fresh?->status,
+                    'message' => $e->getMessage(),
+                ], 409);
+            }
+
+            return response()->json(['success' => false, 'message' => 'Terjadi kesalahan sistem saat menyimpan klasifikasi QC Fitting.'], 500);
+        } catch (Throwable $e) {
+            return response()->json(['success' => false, 'message' => 'Terjadi kesalahan sistem saat menyimpan klasifikasi QC Fitting.'], 500);
+        }
+    }
+
+    /**
+     * Format a FittingStageExecution into a lightweight mobile QC card payload.
+     */
+    protected function formatMobileQcCard(FittingStageExecution $exec): ?array
+    {
+        $item = $exec->fittingItem;
+        if (! $item || $item->status !== FittingItem::STATUS_ACTIVE) {
+            return null;
+        }
+
+        $defects = $exec->defects->map(fn ($d) => [
+            'id' => $d->id,
+            'defect_type_id' => (int) $d->defect_type_id,
+            'defect_name' => $d->defectType?->name,
+            'qty' => (int) $d->qty,
+            'notes' => $d->notes,
+        ])->values()->all();
+
+        $draftQty = (int) $exec->defects->sum('qty');
+        $stageLabels = FittingStageAuthorizationService::STAGE_LABELS;
+
+        return [
+            'id' => $exec->id,
+            'execution_id' => $exec->id,
+            'traveler_number' => $item->traveler_number,
+            'production_code' => $item->production_code ?? $item->productionPlan?->code ?? '-',
+            'heat_number' => $item->heat_number ?? '-',
+            'item_name' => $item->item_name ?? $item->productionPlan?->item_name ?? '-',
+            'customer' => $item->customer ?? $item->productionPlan?->customer ?? '-',
+            'line_number' => $item->productionPlan?->line_number ?? '-',
+            'stage' => $exec->stage,
+            'stage_label' => $stageLabels[$exec->stage] ?? strtoupper($exec->stage),
+            'input_qty' => (int) $exec->input_qty,
+            'defect_qty' => (int) $exec->defect_qty,
+            'draft_qty' => $draftQty,
+            'good_qty' => (int) $exec->good_qty,
+            'status' => $exec->status,
+            'is_quality_locked' => $this->defectService->isStageQualityLocked($exec, $item),
+            'inspection_date' => $exec->inspection_date?->format('Y-m-d') ?? $exec->executed_at?->format('Y-m-d') ?? now()->toDateString(),
+            'qc_verified_at' => $exec->qc_verified_at?->format('d-m-Y H:i'),
+            'defect_entered_at' => $exec->defect_entered_at?->format('d-m-Y H:i'),
+            'defects' => $defects,
+        ];
     }
 }

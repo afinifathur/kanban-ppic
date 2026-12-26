@@ -8,37 +8,23 @@ use Illuminate\Database\Seeder;
 class FittingDefectTypesSeeder extends Seeder
 {
     /**
-     * Canonical 14 universal defect types for Fitting Production.
+     * Canonical 17 universal defect types for Fitting Production.
      * Applicable across all 6 operational stages (netto_pf, kimia, marking, bubut_cnc_pf, qc_pf, gudang_jadi_pf).
      *
      * @var list<string>
      */
-    public const UNIVERSAL_DEFECT_NAMES = [
-        'KEROPOS',
-        'PUTUS',
-        'RUSAK POTONG',
-        'RUSAK VIEW',
-        'RANGKAIAN BOCOR',
-        'BUNGA COR',
-        'TIDAK SAMBUNG',
-        'RUSAK DRAT',
-        'RUSAK SETTING',
-        'RUSAK BUBUT',
-        'BARANG MIRING',
-        'DRAT BLONG',
-        'OVAL',
-        'BOCOR TES',
-    ];
+    public const UNIVERSAL_DEFECT_NAMES = DefectType::FITTING_STANDARD_CATEGORIES;
 
-    public const CANONICAL_DEPARTMENT = 'fitting';
+    public const CANONICAL_DEPARTMENT = DefectType::FITTING_CANONICAL_DEPARTMENT;
 
     /**
      * Run the database seeds.
-     * Strictly idempotent: preserves existing IDs, sets is_active = true, never duplicates or deletes.
+     * Strictly idempotent: preserves existing IDs, sets is_active = true for canonical categories,
+     * retires legacy RUSAK VIEW (is_active = false), and never deletes or renames historical records.
      */
     public function run(): void
     {
-        foreach (self::UNIVERSAL_DEFECT_NAMES as $name) {
+        foreach (DefectType::FITTING_STANDARD_CATEGORIES as $name) {
             DefectType::updateOrCreate(
                 [
                     'department' => self::CANONICAL_DEPARTMENT,
@@ -49,5 +35,10 @@ class FittingDefectTypesSeeder extends Seeder
                 ]
             );
         }
+
+        // Retire legacy RUSAK VIEW without deleting or changing its primary key
+        DefectType::where('department', self::CANONICAL_DEPARTMENT)
+            ->whereIn('name', DefectType::FITTING_LEGACY_RETIRED_CATEGORIES)
+            ->update(['is_active' => false]);
     }
 }

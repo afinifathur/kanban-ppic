@@ -25,7 +25,7 @@
             min-height: 196mm;
             margin: 15px auto;
             background: #fff;
-            padding: 36mm 5mm 20mm 5mm;
+            padding: 6mm 5mm 6mm 5mm;
             box-sizing: border-box;
             box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
             display: flex;
@@ -46,7 +46,11 @@
         }
 
         .process-row {
-            height: 14mm;
+            height: 10mm;
+        }
+
+        .defect-row {
+            height: 7.5mm;
         }
 
         .item-name-wrap {
@@ -68,7 +72,7 @@
                 height: 100% !important;
                 min-height: 196mm !important;
                 margin: 0 !important;
-                padding: 36mm 0 0 0 !important;
+                padding: 6mm 0 0 0 !important;
                 box-shadow: none !important;
                 page-break-inside: avoid !important;
                 break-inside: avoid !important;
@@ -106,6 +110,7 @@
         $barcodeBase64 = $rendered['barcodeBase64'];
         $qrCodeSvg = $rendered['qrCodeSvg'];
         $processRows = $rendered['processRows'];
+        $defectMatrix = $rendered['defectMatrix'] ?? [];
     @endphp
 
     <!-- Printable A4 Landscape Sheet -->
@@ -245,6 +250,67 @@
                     </table>
                 </div>
 
+            </div>
+
+            <!-- 4. Rincian Jenis Kerusakan (PCS) -->
+            @php
+                $defectStageRows = [
+                    ['stage' => \App\Models\FittingItem::STAGE_NETTO_PF, 'label' => 'NETTO'],
+                    ['stage' => \App\Models\FittingItem::STAGE_KIMIA, 'label' => 'KIMIA'],
+                    ['stage' => \App\Models\FittingItem::STAGE_MARKING, 'label' => 'MARKING'],
+                    ['stage' => \App\Models\FittingItem::STAGE_BUBUT_CNC_PF, 'label' => 'BUBUT CNC'],
+                    ['stage' => \App\Models\FittingItem::STAGE_QC_PF, 'label' => 'QC'],
+                    ['stage' => \App\Models\FittingItem::STAGE_GUDANG_JADI_PF, 'label' => 'GUDANG JADI'],
+                ];
+            @endphp
+            <div id="section-rincian-kerusakan" class="border-t-2 border-black">
+                <div class="bg-slate-200 border-b-black-solid px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-black">
+                    RINCIAN JENIS KERUSAKAN (PCS)
+                </div>
+                <table class="w-full border-collapse text-black table-fixed">
+                    <thead>
+                        <tr class="bg-slate-100 border-b-black-solid text-[7.5px] font-black uppercase leading-tight text-center">
+                            <th rowspan="2" class="border-r-black-solid px-1 py-1 w-[74px]">PROSES</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">KEROPOS</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">PUTUS COR</th>
+                            <th colspan="2" class="border-r-black-solid px-0.5 py-0.5 border-b border-black">RUSAK POTONG</th>
+                            <th colspan="3" class="border-r-black-solid px-0.5 py-0.5 border-b border-black">RUSAK VIEW</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">BUNGA COR</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">RUSAK COR</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">TIDAK SAMBUNG</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">RUSAK BUBUT</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">RUSAK DRAT</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">RUSAK SETTING</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">BARANG MIRING</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">OVAL</th>
+                            <th rowspan="2" class="border-r-black-solid px-0.5 py-1">BOCOR</th>
+                            <th rowspan="2" class="px-0.5 py-1">LAINNYA</th>
+                        </tr>
+                        <tr class="bg-slate-100 border-b-black-solid text-[7px] font-black uppercase leading-tight text-center">
+                            <th class="border-r-black-solid px-0.5 py-0.5">RUSAK POTONG</th>
+                            <th class="border-r-black-solid px-0.5 py-0.5">RUSAK GERINDA</th>
+                            <th class="border-r-black-solid px-0.5 py-0.5">BARANG</th>
+                            <th class="border-r-black-solid px-0.5 py-0.5">LOGO</th>
+                            <th class="border-r-black-solid px-0.5 py-0.5">KASAR</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($defectStageRows as $dRow)
+                            @php
+                                $stageCounts = $defectMatrix[$dRow['stage']] ?? [];
+                            @endphp
+                            <tr class="defect-row {{ !$loop->last ? 'border-b-black-solid' : '' }}">
+                                <td class="border-r-black-solid px-1.5 font-black text-[8.5px] font-sans text-left">{{ $dRow['label'] }}</td>
+                                @for($colIdx = 0; $colIdx < 17; $colIdx++)
+                                    @php
+                                        $val = (int) ($stageCounts[$colIdx] ?? 0);
+                                    @endphp
+                                    <td class="{{ $colIdx < 16 ? 'border-r-black-solid' : '' }} text-center font-mono font-bold text-[10px]">{{ $val > 0 ? $val : '' }}</td>
+                                @endfor
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
             </div>
 
         </div>

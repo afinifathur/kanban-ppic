@@ -24,7 +24,8 @@ class PreventQcMutation
         if ($request->routeIs(
             'fitting.qc-defects.save-draft',
             'fitting.qc-defects.verify',
-            'fitting.qc-defects.return',
+            'fitting.qc-defects.mobile-save-draft',
+            'fitting.qc-defects.mobile-verify',
             'fitting.qc-defects.reopen'
         )) {
             return $next($request);

@@ -90,23 +90,11 @@ class FittingQcDefectReportTest extends TestCase
         $this->adminPpicPf->refresh();
         $this->spvNettoPf = User::where('email', 'spvnettopf@peroniks.com')->firstOrFail();
 
-        $this->defectPorosity = DefectType::create([
-            'department' => FittingItem::STAGE_NETTO_PF,
-            'name' => 'Porosity Netto',
-            'is_active' => true,
-        ]);
+        (new \Database\Seeders\FittingDefectTypesSeeder)->run();
 
-        $this->defectCrack = DefectType::create([
-            'department' => FittingItem::STAGE_KIMIA,
-            'name' => 'Crack Kimia',
-            'is_active' => true,
-        ]);
-
-        $this->defectDimension = DefectType::create([
-            'department' => FittingItem::STAGE_BUBUT_CNC_PF,
-            'name' => 'Dimensi Bubut',
-            'is_active' => true,
-        ]);
+        $this->defectPorosity = DefectType::where('department', 'fitting')->where('name', 'KEROPOS')->firstOrFail();
+        $this->defectCrack = DefectType::where('department', 'fitting')->where('name', 'PUTUS COR')->firstOrFail();
+        $this->defectDimension = DefectType::where('department', 'fitting')->where('name', 'RUSAK BUBUT')->firstOrFail();
     }
 
     protected function tearDown(): void
@@ -298,7 +286,7 @@ class FittingQcDefectReportTest extends TestCase
         $this->assertEquals(5, $dataset['summary']['total_defect_pcs']);
         $this->assertEquals(1, $dataset['summary']['affected_ktr_count']);
         $this->assertCount(1, $dataset['all_records']);
-        $this->assertEquals('Porosity Netto', $dataset['all_records']->first()['defect_name']);
+        $this->assertEquals('KEROPOS', $dataset['all_records']->first()['defect_name']);
         $this->assertEquals(5, $dataset['all_records']->first()['qty']);
     }
 
@@ -466,19 +454,19 @@ class FittingQcDefectReportTest extends TestCase
         $this->assertCount(3, $pareto);
 
         // Ranked descending
-        $this->assertEquals('Porosity Netto', $pareto[0]['defect_name']);
+        $this->assertEquals('KEROPOS', $pareto[0]['defect_name']);
         $this->assertEquals(20, $pareto[0]['qty_pcs']);
         $this->assertEquals(57.1, $pareto[0]['contribution_pct']); // 20/35 * 100
 
-        $this->assertEquals('Crack Kimia', $pareto[1]['defect_name']);
+        $this->assertEquals('PUTUS COR', $pareto[1]['defect_name']);
         $this->assertEquals(10, $pareto[1]['qty_pcs']);
         $this->assertEquals(28.6, $pareto[1]['contribution_pct']); // 10/35 * 100
 
-        $this->assertEquals('Dimensi Bubut', $pareto[2]['defect_name']);
+        $this->assertEquals('RUSAK BUBUT', $pareto[2]['defect_name']);
         $this->assertEquals(5, $pareto[2]['qty_pcs']);
         $this->assertEquals(14.3, $pareto[2]['contribution_pct']); // 5/35 * 100
 
-        $this->assertEquals('Porosity Netto', $dataset['summary']['top_defect_type']);
+        $this->assertEquals('KEROPOS', $dataset['summary']['top_defect_type']);
     }
 
     /**
@@ -576,7 +564,7 @@ class FittingQcDefectReportTest extends TestCase
         $respHtml->assertOk();
         $respHtml->assertSee('LAPORAN DEFECT QC FITTING');
         $respHtml->assertSee($item->traveler_number);
-        $respHtml->assertSee('Porosity Netto');
+        $respHtml->assertSee('KEROPOS');
 
         // 2. JSON Data endpoint
         $respJson = $this->actingAs($this->ppicFitting)
@@ -609,5 +597,104 @@ class FittingQcDefectReportTest extends TestCase
         $this->actingAs($this->spvNettoPf)
             ->get(route('fitting.report.qc-defects.index'))
             ->assertForbidden();
+    }
+
+    public function test_09_phase3_canonical_aliases_retired_exclusion_sand_casting_isolation_and_export_consistency(): void
+    {
+        $legacyPutus = DefectType::create(['department' => 'fitting', 'name' => 'PUTUS', 'is_active' => true]);
+        $legacyRangkaianBocor = DefectType::create(['department' => 'fitting', 'name' => 'RANGKAIAN BOCOR', 'is_active' => true]);
+        $legacyBocorTes = DefectType::create(['department' => 'fitting', 'name' => 'BOCOR TES', 'is_active' => true]);
+        $legacyDratBlong = DefectType::create(['department' => 'fitting', 'name' => 'DRAT BLONG', 'is_active' => true]);
+        $legacyRusakView = DefectType::create(['department' => 'fitting', 'name' => 'RUSAK VIEW', 'is_active' => false]);
+        $scDefect = DefectType::where('department', 'netto')->where('name', 'KEROPOS')->first()
+            ?? DefectType::create(['department' => 'netto', 'name' => 'KEROPOS', 'is_active' => true]);
+
+        $putusCor = DefectType::where('department', 'fitting')->where('name', 'PUTUS COR')->firstOrFail();
+        $bocor = DefectType::where('department', 'fitting')->where('name', 'BOCOR')->firstOrFail();
+        $rusakDrat = DefectType::where('department', 'fitting')->where('name', 'RUSAK DRAT')->firstOrFail();
+
+        $plan = $this->createProductionPlan();
+        $item1 = $this->createTransferWithSingleItem($plan, 100);
+        $item2 = $this->createTransferWithSingleItem($plan, 100);
+
+        // Item 1: aliases PUTUS (4) + RANGKAIAN BOCOR (3) + BOCOR TES (2) + DRAT BLONG (5)
+        $this->addExecutionWithDefects($item1, 'netto_pf', 100, [
+            ['type' => $legacyPutus, 'qty' => 4],
+            ['type' => $legacyRangkaianBocor, 'qty' => 3],
+            ['type' => $legacyBocorTes, 'qty' => 2],
+            ['type' => $legacyDratBlong, 'qty' => 5],
+        ], physicalDoneAt: '2026-11-20 10:00:00');
+
+        // Item 2: canonical PUTUS COR (6) + BOCOR (1) + RUSAK DRAT (2) + retired RUSAK VIEW (8) + Sand Casting (9)
+        $this->addExecutionWithDefects($item2, 'kimia', 100, [
+            ['type' => $putusCor, 'qty' => 6],
+            ['type' => $bocor, 'qty' => 1],
+            ['type' => $rusakDrat, 'qty' => 2],
+            ['type' => $legacyRusakView, 'qty' => 8],
+            ['type' => $scDefect, 'qty' => 9],
+        ], physicalDoneAt: '2026-11-20 11:00:00');
+
+        // Unconfirmed WAITING_QC must NOT be counted
+        $item3 = $this->createTransferWithSingleItem($plan, 50);
+        $this->addExecutionWithDefects($item3, 'marking', 50, [
+            ['type' => $putusCor, 'qty' => 15],
+        ], status: FittingStageExecution::STATUS_WAITING_QC, physicalDoneAt: '2026-11-20 12:00:00');
+
+        /** @var FittingQcDefectReportService $service */
+        $service = app(FittingQcDefectReportService::class);
+        $dataset = $service->getReportDataset([
+            'date_from' => '2026-11-20',
+            'date_to' => '2026-11-20',
+        ], paginate: false);
+
+        // 1. Dropdown offers exactly 17 canonical categories in official order
+        $availNames = $dataset['available_defect_types']->pluck('name')->all();
+        $this->assertSame(DefectType::FITTING_STANDARD_CATEGORIES, $availNames);
+
+        // 2. Stage distribution preserves strict 6 Fitting stages order
+        $this->assertSame(
+            ['netto_pf', 'kimia', 'marking', 'bubut_cnc_pf', 'qc_pf', 'gudang_jadi_pf'],
+            array_keys($dataset['stage_distribution'])
+        );
+
+        // 3. Totals exclude RUSAK VIEW (8), Sand Casting (9), and WAITING_QC (15):
+        //    PUTUS COR = 4 + 6 = 10; RUSAK DRAT = 5 + 2 = 7; BOCOR = 3 + 2 + 1 = 6 => Total = 23
+        $this->assertSame(23, $dataset['summary']['total_defect_pcs']);
+        $pareto = collect($dataset['pareto_summary'])->keyBy('defect_name');
+        $this->assertCount(3, $pareto);
+        $this->assertSame(10, $pareto['PUTUS COR']['qty_pcs']);
+        $this->assertSame(7, $pareto['RUSAK DRAT']['qty_pcs']);
+        $this->assertSame(6, $pareto['BOCOR']['qty_pcs']);
+        $this->assertFalse($pareto->has('RUSAK VIEW'));
+        $this->assertFalse($pareto->has('PUTUS'));
+        $this->assertFalse($pareto->has('RANGKAIAN BOCOR'));
+        $this->assertFalse($pareto->has('BOCOR TES'));
+        $this->assertFalse($pareto->has('DRAT BLONG'));
+
+        // 4. Filter by canonical PUTUS COR returns both PUTUS (4) and PUTUS COR (6) = 10 PCS
+        $filtered = $service->getReportDataset([
+            'date_from' => '2026-11-20',
+            'date_to' => '2026-11-20',
+            'defect_type_id' => $putusCor->id,
+        ], paginate: false);
+        $this->assertSame(10, $filtered['summary']['total_defect_pcs']);
+
+        // 5. Web, PDF, and Excel endpoints reflect canonical names and identical totals
+        $pdfResp = $this->actingAs($this->ppicFitting)->get(route('fitting.report.qc-defects.export.pdf', [
+            'date_from' => '2026-11-20',
+            'date_to' => '2026-11-20',
+        ]));
+        $pdfResp->assertOk()
+            ->assertSee('PUTUS COR')
+            ->assertSee('RUSAK DRAT')
+            ->assertSee('BOCOR')
+            ->assertDontSee('RUSAK VIEW');
+
+        $excelResp = $this->actingAs($this->ppicFitting)->get(route('fitting.report.qc-defects.export.excel', [
+            'date_from' => '2026-11-20',
+            'date_to' => '2026-11-20',
+        ]));
+        $excelResp->assertOk();
+        $excelResp->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     }
 }

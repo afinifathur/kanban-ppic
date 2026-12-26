@@ -212,10 +212,10 @@ class FittingQcDefectVerificationModuleTest extends TestCase
 
     public function test_01_exactly_14_universal_master_defects_exist_for_fitting(): void
     {
-        $fittingDefects = DefectType::where('department', FittingDefectTypesSeeder::CANONICAL_DEPARTMENT)->get();
+        $fittingDefects = DefectType::fittingCanonicalActive()->get();
 
-        $this->assertCount(14, $fittingDefects);
-        $expectedNames = FittingDefectTypesSeeder::UNIVERSAL_DEFECT_NAMES;
+        $this->assertCount(17, $fittingDefects);
+        $expectedNames = DefectType::FITTING_STANDARD_CATEGORIES;
         sort($expectedNames);
 
         $actualNames = $fittingDefects->pluck('name')->sort()->values()->all();
@@ -229,13 +229,13 @@ class FittingQcDefectVerificationModuleTest extends TestCase
     public function test_02_seeder_is_idempotent_and_does_not_duplicate_records(): void
     {
         $initialCount = DefectType::where('department', FittingDefectTypesSeeder::CANONICAL_DEPARTMENT)->count();
-        $this->assertSame(14, $initialCount);
+        $this->assertSame(17, $initialCount);
 
         // Run seeder second time
         (new FittingDefectTypesSeeder)->run();
 
         $afterCount = DefectType::where('department', FittingDefectTypesSeeder::CANONICAL_DEPARTMENT)->count();
-        $this->assertSame(14, $afterCount);
+        $this->assertSame(17, $afterCount);
     }
 
     public function test_03_all_six_stages_receive_all_14_choices_in_controller(): void
@@ -250,23 +250,42 @@ class FittingQcDefectVerificationModuleTest extends TestCase
 
         foreach (FittingItem::STAGES as $stageKey) {
             $this->assertArrayHasKey($stageKey, $map);
-            $this->assertCount(14, $map[$stageKey]);
+            $this->assertCount(17, $map[$stageKey]);
             $names = array_column($map[$stageKey], 'name');
             $this->assertContains('KEROPOS', $names);
-            $this->assertContains('BOCOR TES', $names);
+            $this->assertContains('BOCOR', $names);
             $this->assertContains('RUSAK SETTING', $names);
         }
     }
 
     public function test_04_sand_casting_master_defects_remain_unaltered(): void
     {
-        $scCount = DefectType::whereIn('department', ['cor', 'netto', 'bubut_cnc'])->count();
-        $this->assertSame(3, $scCount);
+        $scDepartments = ['cor', 'netto', 'bubut_od', 'bubut_cnc', 'bor', 'finish', 'gudang_jadi'];
+
+        $scBefore = DefectType::whereIn('department', $scDepartments)
+            ->orderBy('id')
+            ->get(['id', 'department', 'name', 'is_active'])
+            ->toArray();
+
+        $this->assertNotEmpty($scBefore);
+        $this->assertCount(16, DefectType::SAND_CASTING_STANDARD_CATEGORIES);
+        $this->assertSame('RUSAK BOR', DefectType::SAND_CASTING_STANDARD_CATEGORIES[12]);
+        $this->assertSame('LAINNYA', DefectType::SAND_CASTING_STANDARD_CATEGORIES[15]);
 
         (new FittingDefectTypesSeeder)->run();
 
-        $scCountAfter = DefectType::whereIn('department', ['cor', 'netto', 'bubut_cnc'])->count();
-        $this->assertSame(3, $scCountAfter);
+        $scAfter = DefectType::whereIn('department', $scDepartments)
+            ->orderBy('id')
+            ->get(['id', 'department', 'name', 'is_active'])
+            ->toArray();
+
+        $this->assertSame($scBefore, $scAfter);
+
+        // No Fitting-exclusive categories may exist inside Sand Casting departments
+        $scNames = DefectType::whereIn('department', $scDepartments)->pluck('name')->all();
+        foreach (['PUTUS COR', 'RUSAK GERINDA', 'RUSAK VIEW - BARANG', 'RUSAK VIEW - LOGO', 'RUSAK VIEW - KASAR', 'BUNGA COR', 'RUSAK COR', 'TIDAK SAMBUNG', 'RUSAK SETTING', 'BARANG MIRING', 'OVAL'] as $fittingOnly) {
+            $this->assertNotContains($fittingOnly, $scNames);
+        }
     }
 
     public function test_05_historical_defects_display_even_if_master_defect_is_subsequently_deactivated(): void
@@ -352,7 +371,7 @@ class FittingQcDefectVerificationModuleTest extends TestCase
         $this->assertIsArray($decoded);
 
         foreach (FittingItem::STAGES as $stage) {
-            $this->assertCount(14, $decoded[$stage]);
+            $this->assertCount(17, $decoded[$stage]);
         }
     }
 
@@ -363,13 +382,13 @@ class FittingQcDefectVerificationModuleTest extends TestCase
         $this->defectService->recordDefectQty($exec, 7, $this->ppicFitting);
 
         $keropos = DefectType::where('department', 'fitting')->where('name', 'KEROPOS')->firstOrFail();
-        $retak = DefectType::where('department', 'fitting')->where('name', 'PUTUS')->firstOrFail();
+        $putusCor = DefectType::where('department', 'fitting')->where('name', 'PUTUS COR')->firstOrFail();
 
         $this->defectService->saveQcBreakdownDraft(
             executionOrId: $exec,
             defects: [
                 ['defect_type_id' => $keropos->id, 'qty' => 4],
-                ['defect_type_id' => $retak->id, 'qty' => 3],
+                ['defect_type_id' => $putusCor->id, 'qty' => 3],
             ],
             user: $this->adminQcFitting
         );
@@ -380,7 +399,7 @@ class FittingQcDefectVerificationModuleTest extends TestCase
 
         $response->assertSee('KEROPOS:');
         $response->assertSee('4 PCS');
-        $response->assertSee('PUTUS:');
+        $response->assertSee('PUTUS COR:');
         $response->assertSee('3 PCS');
         $response->assertSee('Draft: 7 / 7 PCS');
     }
@@ -609,7 +628,7 @@ class FittingQcDefectVerificationModuleTest extends TestCase
         $this->defectService->recordDefectQty($exec, 5, $this->ppicFitting);
 
         $keropos = DefectType::where('department', 'fitting')->where('name', 'KEROPOS')->firstOrFail();
-        $bocor = DefectType::where('department', 'fitting')->where('name', 'BOCOR TES')->firstOrFail();
+        $bocor = DefectType::where('department', 'fitting')->where('name', 'BOCOR')->firstOrFail();
 
         $confirmed = $this->defectService->verifyQcBreakdown(
             executionOrId: $exec,
@@ -807,11 +826,18 @@ class FittingQcDefectVerificationModuleTest extends TestCase
         ]);
         $response->assertForbidden();
 
-        // Acting as PPIC attempting return
-        $response = $this->post(route('fitting.qc-defects.return', $exec), [
+        // Removed return endpoint must return 404 (not callable directly)
+        $response = $this->post("/fitting/qc-defects/{$exec->id}/return", [
             'reason' => 'Test reason',
         ]);
-        $response->assertForbidden();
+        $response->assertNotFound();
+
+        // Acting as QC: "Kembalikan ke PPIC" button and modal must NOT render
+        $this->actingAs($this->adminQcFitting);
+        $this->get(route('fitting.qc-defects.index'))
+            ->assertOk()
+            ->assertDontSee('Kembalikan ke PPIC')
+            ->assertDontSee('qcReturnModal');
     }
 
     public function test_31_qc_defects_index_defaults_to_netto_pf_and_removes_semua_tahap(): void
@@ -846,16 +872,9 @@ class FittingQcDefectVerificationModuleTest extends TestCase
         $defectTypesMap = $response->viewData('defectTypesMap');
         $this->assertIsArray($defectTypesMap);
         $this->assertArrayHasKey(FittingItem::STAGE_NETTO_PF, $defectTypesMap);
-        $this->assertCount(14, $defectTypesMap[FittingItem::STAGE_NETTO_PF]);
+        $this->assertCount(17, $defectTypesMap[FittingItem::STAGE_NETTO_PF]);
 
-        $expectedNames = [
-            'KEROPOS', 'PUTUS', 'RUSAK POTONG', 'RUSAK VIEW',
-            'RANGKAIAN BOCOR', 'BUNGA COR', 'TIDAK SAMBUNG', 'RUSAK DRAT',
-            'RUSAK SETTING', 'RUSAK BUBUT', 'BARANG MIRING', 'DRAT BLONG',
-            'OVAL', 'BOCOR TES',
-        ];
-
-        foreach ($expectedNames as $name) {
+        foreach (DefectType::FITTING_STANDARD_CATEGORIES as $name) {
             $response->assertSee($name);
         }
     }

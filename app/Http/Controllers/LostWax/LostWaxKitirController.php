@@ -80,6 +80,12 @@ class LostWaxKitirController extends Controller
      */
     public function print(Request $request, LostWaxCastingResult $castingResult, string $code)
     {
+        if ($castingResult->is_cancelled || $castingResult->status === 'CANCELLED') {
+            return redirect()
+                ->route('lost-wax.casting-results.show', $castingResult)
+                ->withErrors(['general' => 'Transaksi hasil cor telah dibatalkan (VOID) dan kitir tidak dapat dicetak.']);
+        }
+
         // Decode code in case it contains URL-encoded slashes or commas
         $productionCode = urldecode($code);
 
@@ -106,6 +112,12 @@ class LostWaxKitirController extends Controller
      */
     public function printAll(Request $request, LostWaxCastingResult $castingResult)
     {
+        if ($castingResult->is_cancelled || $castingResult->status === 'CANCELLED') {
+            return redirect()
+                ->route('lost-wax.casting-results.show', $castingResult)
+                ->withErrors(['general' => 'Transaksi hasil cor telah dibatalkan (VOID) dan kitir tidak dapat dicetak.']);
+        }
+
         try {
             $allKitirs = $this->kitirService->issueAllKitirs($castingResult, auth()->user());
 
@@ -144,9 +156,9 @@ class LostWaxKitirController extends Controller
         }
         $kitir->setRelation('castingResult', $castingResult);
 
-        // Eager load active Fitting traveler item and its stage executions for dynamic auto-fill
+        // Eager load active Fitting traveler item and its stage executions + defects for dynamic auto-fill
         $kitir->loadMissing([
-            'activeFittingItem.stageExecutions',
+            'activeFittingItem.stageExecutions.defects.defectType',
         ]);
 
         // 1. Barcode Code 128 PNG
@@ -170,12 +182,14 @@ class LostWaxKitirController extends Controller
 
         // 3. Process Rows (6 fitting processes with dynamic execution history)
         $processRows = $this->kitirService->buildFittingProcessRows($kitir);
+        $defectMatrix = $this->kitirService->buildFittingDefectMatrix($kitir);
 
         return [
             'kitir' => $kitir,
             'barcodeBase64' => $barcodeBase64,
             'qrCodeSvg' => $qrCodeSvg,
             'processRows' => $processRows,
+            'defectMatrix' => $defectMatrix,
         ];
     }
 }

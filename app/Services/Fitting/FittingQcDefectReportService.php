@@ -42,27 +42,12 @@ class FittingQcDefectReportService
      */
     public function getDefectTypesForStage(?string $stage = null): Collection
     {
-        $query = DefectType::query()->active()->orderBy('name', 'asc');
+        $canonicalOrder = array_flip(DefectType::FITTING_STANDARD_CATEGORIES);
 
-        if ($stage && $stage !== 'all') {
-            $canonical = FittingStageAuthorizationService::normalizeStage($stage) ?? $stage;
-            $departments = array_unique(array_filter([$canonical, 'fitting']));
-
-            $query->where(function (Builder $q) use ($departments) {
-                $q->whereIn('department', $departments)
-                    ->orWhereNull('department')
-                    ->orWhere('department', 'all');
-            });
-        } else {
-            $query->where(function (Builder $q) {
-                $q->where('department', 'fitting')
-                    ->orWhereIn('department', \App\Models\FittingItem::STAGES)
-                    ->orWhereNull('department')
-                    ->orWhere('department', 'all');
-            });
-        }
-
-        return $query->get();
+        return DefectType::fittingCanonicalActive()
+            ->get()
+            ->sortBy(fn (DefectType $dt) => $canonicalOrder[$dt->name] ?? 999)
+            ->values();
     }
 
     /**
@@ -181,16 +166,37 @@ class FittingQcDefectReportService
                 }
             });
 
-        // Filter by specific defect type ID if selected
+        // Filter by canonical category (including approved historical aliases) if defect_type_id is selected
         if ($defectTypeId) {
-            $query->where('defect_type_id', $defectTypeId);
+            $selectedType = DefectType::find($defectTypeId);
+            $selectedCanonical = ($selectedType && $selectedType->department === DefectType::FITTING_CANONICAL_DEPARTMENT)
+                ? DefectType::resolveFittingCanonicalName($selectedType->name)
+                : null;
+
+            if ($selectedCanonical !== null) {
+                $acceptedNames = DefectType::aliasesForFittingCategory($selectedCanonical);
+                $query->whereHas('defectType', function (Builder $dtq) use ($acceptedNames) {
+                    $dtq->where('department', DefectType::FITTING_CANONICAL_DEPARTMENT)
+                        ->whereIn('name', $acceptedNames);
+                });
+            } else {
+                $query->whereRaw('1 = 0');
+            }
         }
 
         // Deterministic ordering: ID desc
         $query->orderByDesc('id');
 
-        // 2. Fetch full matching collection for aggregation and Pareto summary
-        $allBreakdowns = $query->get();
+        // 2. Fetch full matching collection and strictly retain only Fitting canonical + approved alias records
+        //    (Explicitly excludes retired RUSAK VIEW, Sand Casting categories, and unknown/missing defect types)
+        $allBreakdowns = $query->get()->filter(function (FittingStageExecutionDefect $def) {
+            $dt = $def->defectType;
+            if (! $dt || $dt->department !== DefectType::FITTING_CANONICAL_DEPARTMENT) {
+                return false;
+            }
+
+            return DefectType::resolveFittingCanonicalName($dt->name) !== null;
+        })->values();
 
         // 3. Map into structured view records
         $allRecords = $allBreakdowns->map(function (FittingStageExecutionDefect $def) {
@@ -209,6 +215,7 @@ class FittingQcDefectReportService
             $stageKey = (string) ($exec?->stage ?? 'unknown');
             $stageLabel = self::STAGE_LABELS[$stageKey] ?? strtoupper(str_replace('_', ' ', $stageKey));
             $normLine = $item?->line_number ? FittingItem::normalizeLineNumber($item->line_number) : 1;
+            $canonicalName = DefectType::resolveFittingCanonicalName($def->defectType?->name);
 
             return [
                 'id' => $def->id,
@@ -231,7 +238,9 @@ class FittingQcDefectReportService
                 'stage_label' => $stageLabel,
                 'checkpoint_code' => $exec?->checkpoint_code ?? '—',
                 'defect_type_id' => $def->defect_type_id,
-                'defect_name' => $def->defectType?->name ?? 'Lain-lain',
+                'defect_name' => $canonicalName,
+                'raw_defect_name' => $def->defectType?->name ?? '—',
+                'canonical_order' => DefectType::canonicalFittingIndex($canonicalName) ?? 999,
                 'defect_department' => $def->defectType?->department ?? '—',
                 'qty' => $qty,
                 'unit_weight' => $unitWeight,
@@ -259,11 +268,11 @@ class FittingQcDefectReportService
         $uniqueKtrs = $allRecords->pluck('traveler_number')->filter(fn ($t) => $t !== '—')->unique()->values();
         $affectedKtrCount = $uniqueKtrs->count();
 
-        // 5. Pareto Table (Grouped by defect_type_id)
-        $paretoGroups = $allRecords->groupBy('defect_type_id');
+        // 5. Pareto Table (Grouped by canonical Fitting defect category)
+        $paretoGroups = $allRecords->groupBy('defect_name');
         $paretoRows = [];
 
-        foreach ($paretoGroups as $dtId => $items) {
+        foreach ($paretoGroups as $canonicalName => $items) {
             $first = $items->first();
             $pcs = (int) $items->sum('qty');
             $validItems = $items->where('has_weight', true);
@@ -280,8 +289,9 @@ class FittingQcDefectReportService
             }
 
             $paretoRows[] = [
-                'defect_type_id' => $dtId,
-                'defect_name' => $first['defect_name'],
+                'defect_type_id' => $first['defect_type_id'],
+                'defect_name' => $canonicalName,
+                'canonical_order' => $first['canonical_order'],
                 'qty_pcs' => $pcs,
                 'contribution_pct' => $contribPct,
                 'estimated_kg' => round($estKg, 2),
@@ -293,13 +303,16 @@ class FittingQcDefectReportService
             ];
         }
 
-        // Sort Pareto table by defect PCS desc, then estimated KG desc
+        // Sort Pareto table by defect PCS desc, then estimated KG desc, then canonical order asc
         usort($paretoRows, function ($a, $b) {
             if ($b['qty_pcs'] !== $a['qty_pcs']) {
                 return $b['qty_pcs'] <=> $a['qty_pcs'];
             }
+            if ($b['estimated_kg'] !== $a['estimated_kg']) {
+                return $b['estimated_kg'] <=> $a['estimated_kg'];
+            }
 
-            return $b['estimated_kg'] <=> $a['estimated_kg'];
+            return ($a['canonical_order'] ?? 999) <=> ($b['canonical_order'] ?? 999);
         });
 
         $topDefectType = ! empty($paretoRows) ? $paretoRows[0]['defect_name'] : '—';

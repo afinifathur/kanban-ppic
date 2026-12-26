@@ -140,17 +140,17 @@ class FinalQualityLockTest extends TestCase
         $this->queryService = new SandCastingProductionFloorQueryService;
         $this->quantityResolver = new SandCastingQuantityResolverService;
 
-        // Seed defect types
+        // Seed canonical Sand Casting defect types
         $this->defectTypeNetto = DefectType::firstOrCreate(
-            ['department' => 'netto', 'name' => 'Keropos Netto'],
+            ['department' => 'netto', 'name' => 'KEROPOS'],
             ['is_active' => true]
         );
         $this->defectTypeQc = DefectType::firstOrCreate(
-            ['department' => 'qc', 'name' => 'Dimensi Under QC'],
+            ['department' => 'finish', 'name' => 'TEBAL BLONG'],
             ['is_active' => true]
         );
         $this->defectTypeGudangJadi = DefectType::firstOrCreate(
-            ['department' => 'gudang_jadi', 'name' => 'Goresan Gudang Jadi'],
+            ['department' => 'gudang_jadi', 'name' => 'LAINNYA'],
             ['is_active' => true]
         );
     }
@@ -454,11 +454,10 @@ class FinalQualityLockTest extends TestCase
         $executions = $this->progressKtrToGudangJadiCompleted($line);
         $qcExec = $executions['qc'];
 
-        $defectTypeSecond = DefectType::create([
-            'name' => 'Keropos Halus',
-            'department' => 'qc',
-            'is_active' => true,
-        ]);
+        $defectTypeSecond = DefectType::firstOrCreate(
+            ['name' => 'KEROPOS', 'department' => 'finish'],
+            ['is_active' => true]
+        );
 
         // 1. QC corrects classification distribution (2 pcs + 3 pcs = 5 pcs) on confirmed record -> SUCCEEDS
         $resVerify = $this->actingAs($this->qcUser)

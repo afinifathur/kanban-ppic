@@ -465,9 +465,13 @@ Route::middleware(['auth'])->group(function () {
         // Fitting QC Defect Verification Routes (Phase 4 & 4.1 — Admin QC Fitting + System Admin)
         Route::prefix('qc-defects')->name('qc-defects.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'index'])->name('index');
+            Route::get('/mobile', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'mobile'])->name('mobile');
+            Route::get('/mobile/feed', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'mobileFeed'])->name('mobile-feed');
+            Route::get('/lookup-ktr/{travelerNumber}', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'lookupKtr'])->name('lookup-ktr');
             Route::post('/{execution}/save-draft', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'saveDraft'])->name('save-draft');
             Route::post('/{execution}/verify', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'verify'])->name('verify');
-            Route::post('/{execution}/return', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'returnForCorrection'])->name('return');
+            Route::post('/{execution}/mobile-save-draft', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'mobileSaveDraft'])->name('mobile-save-draft');
+            Route::post('/{execution}/mobile-verify', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'mobileVerify'])->name('mobile-verify');
             Route::post('/{execution}/reopen', [\App\Http\Controllers\Fitting\FittingQcDefectController::class, 'reopen'])->name('reopen');
         });
 

@@ -311,6 +311,7 @@ class FittingKanbanQueryService
             ->orderByDesc('id')
             ->with([
                 'transfer.transferredBy',
+                'lostWaxCastingResult',
                 'allocations',
                 'stageExecutions' => fn ($q) => $q->orderBy('executed_at', 'asc')->orderBy('id', 'asc')->with('operator'),
             ])
@@ -321,6 +322,7 @@ class FittingKanbanQueryService
                 ->orderByDesc('id')
                 ->with([
                     'transfer.transferredBy',
+                    'lostWaxCastingResult',
                     'allocations',
                     'stageExecutions' => fn ($q) => $q->orderBy('executed_at', 'asc')->orderBy('id', 'asc')->with('operator'),
                 ])
@@ -328,6 +330,33 @@ class FittingKanbanQueryService
         }
 
         if (! $item) {
+            $voidKitir = \App\Models\LostWaxKitir::with('castingResult')
+                ->where('traveler_number', $pfktr)
+                ->orderByDesc('id')
+                ->first();
+
+            if ($voidKitir && $voidKitir->castingResult && ($voidKitir->castingResult->is_cancelled || $voidKitir->castingResult->status === 'CANCELLED')) {
+                $voidHeat = $voidKitir->castingResult->heat_number ?: '-';
+
+                return [
+                    'id' => null,
+                    'traveler_number' => $pfktr,
+                    'heat_number' => $voidHeat,
+                    'production_code' => $voidKitir->production_code ?? '-',
+                    'item_name' => $voidKitir->item_name ?? '-',
+                    'customer' => $voidKitir->customer ?? '-',
+                    'line_number' => null,
+                    'line_label' => '-',
+                    'qty_transferred' => (int) ($voidKitir->quantity_pcs ?? 0),
+                    'effective_input_qty' => 0,
+                    'current_stage' => null,
+                    'current_stage_label' => 'VOID',
+                    'status' => 'VOID',
+                    'is_eligible_for_stage' => false,
+                    'ineligible_reason' => "KITIR [{$pfktr}] berasal dari Hasil Cor Heat [{$voidHeat}] yang telah DIBATALKAN (VOID) dan tidak boleh digunakan. Gunakan kitir baru dari transaksi aktif.",
+                ];
+            }
+
             return null;
         }
 
@@ -450,6 +479,9 @@ class FittingKanbanQueryService
 
         if ($item->status !== FittingItem::STATUS_ACTIVE) {
             $ineligibleReason = "Transfer traveler [{$item->traveler_number}] sudah DIBATALKAN (CANCELLED) dan tidak dapat dipindai.";
+        } elseif ($item->lostWaxCastingResult && ($item->lostWaxCastingResult->is_cancelled || $item->lostWaxCastingResult->status === 'CANCELLED')) {
+            $voidHeat = $item->lostWaxCastingResult->heat_number ?: $item->heat_number ?: '-';
+            $ineligibleReason = "KITIR [{$item->traveler_number}] berasal dari Hasil Cor Heat [{$voidHeat}] yang telah DIBATALKAN (VOID) dan tidak boleh digunakan. Gunakan kitir baru dari transaksi aktif.";
         } elseif ($item->current_stage === FittingItem::STAGE_COMPLETED) {
             $ineligibleReason = "Traveler [{$item->traveler_number}] sudah berstatus SELESAI (COMPLETED) di Gudang Jadi PF.";
         } elseif ($normalizedTarget !== null) {

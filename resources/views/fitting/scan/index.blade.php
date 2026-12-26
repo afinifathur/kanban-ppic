@@ -542,7 +542,7 @@
                     ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Siap Scan ' + escapeHtml(STAGE_LABEL) + '</span>'
                     : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">' + escapeHtml(t.current_stage_label) + '</span>';
 
-                return '<button type="button" data-pfktr="' + escapeHtml(t.traveler_number) + '" class="heat-pick-btn w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition-colors">' +
+                return '<button type="button" data-pfktr="' + escapeHtml(t.traveler_number) + '" data-heat="' + escapeHtml(t.heat_number || heat) + '" data-item="' + escapeHtml(t.item_name || '-') + '" class="heat-pick-btn w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition-colors">' +
                     '<div class="flex items-center justify-between gap-2">' +
                         '<span class="font-mono font-black text-slate-900">' + escapeHtml(t.traveler_number) + '</span>' +
                         badge +
@@ -552,8 +552,35 @@
             }).join('');
 
             heatResultArea.querySelectorAll('.heat-pick-btn').forEach((btn) => {
-                btn.addEventListener('click', function () {
+                btn.addEventListener('click', async function () {
                     const chosen = this.getAttribute('data-pfktr');
+                    const chosenHeat = this.getAttribute('data-heat') || heat;
+                    const chosenItem = this.getAttribute('data-item') || '-';
+                    const warningMsg = 'Pastikan nomor PFKTR pada kitir fisik sama dengan nomor PFKTR yang akan dipilih. Jika berbeda, ganti kitir fisik dengan kitir yang sesuai sebelum melanjutkan proses.';
+
+                    let confirmed = false;
+                    if (typeof Swal !== 'undefined') {
+                        const res = await Swal.fire({
+                            icon: 'warning',
+                            title: 'Konfirmasi Identitas Kitir Fisik',
+                            html: '<div class="text-left text-xs space-y-1.5">' +
+                                '<div><span class="text-slate-500">Heat Number:</span> <strong class="font-mono">' + escapeHtml(chosenHeat) + '</strong></div>' +
+                                '<div><span class="text-slate-500">PFKTR Dipilih:</span> <strong class="font-mono text-emerald-700">' + escapeHtml(chosen) + '</strong></div>' +
+                                '<div><span class="text-slate-500">Nama Barang:</span> <strong>' + escapeHtml(chosenItem) + '</strong></div>' +
+                                '<div class="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">' + escapeHtml(warningMsg) + '</div>' +
+                            '</div>',
+                            showCancelButton: true,
+                            confirmButtonText: 'Ya, PFKTR Fisik Sesuai',
+                            cancelButtonText: 'Batal',
+                            confirmButtonColor: '#059669',
+                        });
+                        confirmed = !!res.isConfirmed;
+                    } else {
+                        confirmed = window.confirm('Heat: ' + chosenHeat + '\nPFKTR: ' + chosen + '\nBarang: ' + chosenItem + '\n\n' + warningMsg);
+                    }
+
+                    if (!confirmed) return;
+
                     heatModal.classList.add('hidden');
                     pfktrInput.value = chosen;
                     lookupPfktr(chosen);

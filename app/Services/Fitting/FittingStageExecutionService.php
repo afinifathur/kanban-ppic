@@ -88,12 +88,33 @@ class FittingStageExecutionService
                         throw new InvalidArgumentException("Traveler [{$pfktr}] memiliki transfer berstatus DIBATALKAN (CANCELLED) dan tidak dapat dipindai.");
                     }
 
+                    $voidKitir = \App\Models\LostWaxKitir::with('castingResult')
+                        ->where('traveler_number', $pfktr)
+                        ->orderByDesc('id')
+                        ->first();
+                    if ($voidKitir && $voidKitir->castingResult && ($voidKitir->castingResult->is_cancelled || $voidKitir->castingResult->status === 'CANCELLED')) {
+                        $voidHeat = $voidKitir->castingResult->heat_number ?: '-';
+                        throw new InvalidArgumentException(
+                            "KITIR [{$pfktr}] berasal dari Hasil Cor Heat [{$voidHeat}] yang telah DIBATALKAN (VOID) dan tidak boleh digunakan. Gunakan kitir baru dari transaksi aktif."
+                        );
+                    }
+
                     throw new InvalidArgumentException("Nomor Kitir [{$pfktr}] tidak ditemukan pada antrean aktif Fitting Production.");
                 }
 
                 // 3. Re-verify ACTIVE status strictly after lock acquisition
                 if ($item->status !== FittingItem::STATUS_ACTIVE) {
                     throw new InvalidArgumentException("Traveler [{$pfktr}] tidak berstatus ACTIVE (status saat ini: {$item->status}) dan tidak dapat dipindai.");
+                }
+
+                if ($item->lost_wax_casting_result_id) {
+                    $item->loadMissing('lostWaxCastingResult');
+                    if ($item->lostWaxCastingResult && ($item->lostWaxCastingResult->is_cancelled || $item->lostWaxCastingResult->status === 'CANCELLED')) {
+                        $voidHeat = $item->lostWaxCastingResult->heat_number ?: $item->heat_number ?: '-';
+                        throw new InvalidArgumentException(
+                            "KITIR [{$pfktr}] berasal dari Hasil Cor Heat [{$voidHeat}] yang telah DIBATALKAN (VOID) dan tidak boleh digunakan. Gunakan kitir baru dari transaksi aktif."
+                        );
+                    }
                 }
 
                 // 4. Reject COMPLETED travelers

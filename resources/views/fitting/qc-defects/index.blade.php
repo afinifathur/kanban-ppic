@@ -9,7 +9,7 @@
             <i class="fas fa-check-double text-emerald-600"></i>
             Verifikasi Defect QC Fitting
         </h1>
-        <p class="text-xs text-slate-500">Klasifikasi jenis kerusakan, simpan draft, konfirmasi QC, atau kembalikan ke PPIC untuk koreksi</p>
+        <p class="text-xs text-slate-500">Klasifikasi jenis kerusakan, simpan draft, dan konfirmasi verifikasi QC</p>
     </div>
     <div class="flex items-center gap-2">
         <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
@@ -232,11 +232,6 @@
                                                 data-inspection-date="{{ $exec->inspection_date?->format('Y-m-d') ?? '' }}">
                                             <i class="fas fa-check-double mr-1.5"></i>Verifikasi / Draft
                                         </button>
-                                        <button type="button"
-                                                onclick="openReturnModal({{ $exec->id }}, @js($pfktr), @js($stageLabel))"
-                                                class="inline-flex items-center px-2.5 py-1 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold">
-                                            <i class="fas fa-undo mr-1"></i>Kembalikan ke PPIC
-                                        </button>
                                     @elseif($exec->status === \App\Models\FittingStageExecution::STATUS_CONFIRMED)
                                         <button type="button"
                                                 onclick="openReopenModal({{ $exec->id }}, @js($pfktr), @js($stageLabel), {{ (int) $exec->defect_qty }})"
@@ -324,32 +319,6 @@
                 <button type="button" onclick="submitQcForm('verify')" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">
                     <i class="fas fa-check-double mr-1"></i>Verifikasi & Konfirmasi
                 </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-{{-- Modal: Return for Correction --}}
-<div id="qcReturnModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden">
-        <div class="px-5 py-4 bg-rose-600 text-white flex items-center justify-between">
-            <h3 class="font-bold text-base"><i class="fas fa-undo mr-2"></i>Kembalikan ke PPIC untuk Koreksi</h3>
-            <button type="button" onclick="closeQcModal('qcReturnModal')" class="text-white/80 hover:text-white"><i class="fas fa-times"></i></button>
-        </div>
-        <form id="qcReturnForm" method="POST" class="p-5 space-y-4">
-            @csrf
-            <div class="bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3 text-xs">
-                Eksekusi <strong id="retPfktr" class="font-mono"></strong> (<span id="retStageLabel"></span>) akan dikembalikan ke status <strong>WAITING_DEFECT</strong> agar Admin PPIC dapat memperbaiki jumlah defect.
-            </div>
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Alasan Pengembalian <span class="text-rose-500">*</span></label>
-                <textarea name="reason" id="retReason" rows="3" required minlength="3" maxlength="500"
-                          class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                          placeholder="Jelaskan ketidaksesuaian fisik / jumlah defect..."></textarea>
-            </div>
-            <div class="flex justify-end gap-2">
-                <button type="button" onclick="closeQcModal('qcReturnModal')" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium">Batal</button>
-                <button type="submit" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Kembalikan</button>
             </div>
         </form>
     </div>
@@ -495,14 +464,6 @@ function submitQcForm(action) {
         form.action = "{{ url('/fitting/qc-defects') }}/" + currentExecId + "/verify";
     }
     form.submit();
-}
-
-function openReturnModal(execId, pfktr, stageLabel) {
-    document.getElementById('qcReturnForm').action = "{{ url('/fitting/qc-defects') }}/" + execId + "/return";
-    document.getElementById('retPfktr').textContent = pfktr;
-    document.getElementById('retStageLabel').textContent = stageLabel;
-    document.getElementById('retReason').value = '';
-    document.getElementById('qcReturnModal').classList.remove('hidden');
 }
 
 function openReopenModal(execId, pfktr, stageLabel, defectQty) {
