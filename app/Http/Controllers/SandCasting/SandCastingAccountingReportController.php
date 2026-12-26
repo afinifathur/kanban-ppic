@@ -17,7 +17,7 @@ class SandCastingAccountingReportController extends Controller
     /**
      * Validate and normalize filter inputs for Sand Casting Accounting Report.
      *
-     * @return array{date_from: string, date_to: string, search: string, product_scope: ?string}
+     * @return array{date_from: string, date_to: string, search: string, product_scope: ?string, report_format: string, planning_groups: array<int, string>}
      *
      * @throws ValidationException
      */
@@ -30,6 +30,9 @@ class SandCastingAccountingReportController extends Controller
             'product_scope' => 'nullable|string|max:50',
             'report_format' => 'nullable|string|in:detail,summary,ringkas',
             'format' => 'nullable|string|in:detail,summary,ringkas',
+            'planning_groups' => 'nullable',
+            'planning_groups.*' => 'nullable|string|max:255',
+            'planning_group' => 'nullable|string|max:255',
         ]);
 
         $defaultFrom = Carbon::now(SandCastingAccountingReportService::TIMEZONE)->startOfMonth()->toDateString();
@@ -59,12 +62,20 @@ class SandCastingAccountingReportController extends Controller
             ]);
         }
 
+        $rawPlanningGroups = ! empty($validated['planning_group'])
+            ? $validated['planning_group']
+            : ($validated['planning_groups'] ?? []);
+        $planningGroups = $this->reportService->parsePlanningGroups($rawPlanningGroups);
+        $planningGroup = $planningGroups[0] ?? null;
+
         return [
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
             'search' => $search,
             'product_scope' => $productScope,
             'report_format' => $reportFormat,
+            'planning_group' => $planningGroup,
+            'planning_groups' => $planningGroups,
         ];
     }
 
@@ -80,7 +91,9 @@ class SandCastingAccountingReportController extends Controller
             return response()->json($data);
         }
 
-        return view('sand-casting.report.accounting.index', compact('data', 'filters'));
+        $planningGroupOptions = $this->reportService->getPlanningGroupOptions($request->user(), $filters['product_scope']);
+
+        return view('sand-casting.report.accounting.index', compact('data', 'filters', 'planningGroupOptions'));
     }
 
     /**

@@ -405,6 +405,21 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/export/pdf', [\App\Http\Controllers\SandCasting\QcDefectReportController::class, 'exportPdf'])->name('export.pdf');
         });
 
+        // Crate Control Report Routes (Sand Casting V1)
+        Route::prefix('report/pengendalian-peti')->name('report.pengendalian-peti.')->group(function () {
+            Route::middleware(['permission:access_planning|access_execution|access_production_visibility|access_auditor_visibility'])->group(function () {
+                Route::get('/', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'index'])->name('index');
+                Route::get('/{planGroup}/setup', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'setup'])->name('setup');
+                Route::get('/{planGroup}/report', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'report'])->name('report');
+                Route::get('/{planGroup}/report/export/pdf', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'exportPdf'])->name('export.pdf');
+                Route::get('/{planGroup}/report/export/excel', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'exportExcel'])->name('export.excel');
+            });
+
+            Route::middleware(['permission:access_planning|access_execution'])->group(function () {
+                Route::post('/{planGroup}/setup', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'saveSetup'])->name('save');
+            });
+        });
+
         // Production Status (Sand Casting Read Model)
         Route::middleware(['permission:access_planning|access_production_visibility|access_auditor_visibility'])->group(function () {
             Route::get('/production-status', [\App\Http\Controllers\SandCasting\ProductionStatusController::class, 'index'])->name('production-status.index');

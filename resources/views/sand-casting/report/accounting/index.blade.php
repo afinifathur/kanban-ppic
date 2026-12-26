@@ -133,6 +133,76 @@
                     </button>
                 </div>
             </div>
+
+            {{-- Filter Kelompok (Single-Select Typeable Autocomplete Combobox) --}}
+            @php
+                $selectedGroup = $filters['planning_group'] ?? (($filters['planning_groups'][0] ?? null) ?? '');
+                $groupOptions = $planningGroupOptions ?? [];
+                $selectedGroupLabel = $selectedGroup === \App\Services\SandCasting\SandCastingAccountingReportService::EMPTY_GROUP_TOKEN
+                    ? 'Tanpa Kelompok'
+                    : ($selectedGroup !== '' ? $selectedGroup : '');
+                $comboboxOptions = array_merge(
+                    [
+                        ['value' => '', 'label' => '(Kosongkan = Semua Kelompok)'],
+                        ['value' => \App\Services\SandCasting\SandCastingAccountingReportService::EMPTY_GROUP_TOKEN, 'label' => 'Tanpa Kelompok'],
+                    ],
+                    array_map(fn ($grp) => ['value' => $grp, 'label' => $grp], $groupOptions)
+                );
+            @endphp
+            <div class="pt-3 border-t border-slate-100">
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+                    <div class="md:col-span-2 relative" id="planning_group_combobox">
+                        <label for="planning_group_input" class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                            <i class="fas fa-folder-open text-emerald-600 mr-1"></i> Filter Kelompok (Kosongkan = Semua Kelompok)
+                        </label>
+                        <input
+                            type="hidden"
+                            name="planning_group"
+                            id="planning_group"
+                            value="{{ $selectedGroup }}"
+                        >
+                        <div class="relative">
+                            <input
+                                type="text"
+                                id="planning_group_input"
+                                value="{{ $selectedGroupLabel }}"
+                                placeholder="Kosongkan = Semua Kelompok"
+                                autocomplete="off"
+                                role="combobox"
+                                aria-autocomplete="list"
+                                aria-expanded="false"
+                                aria-controls="planning_group_listbox"
+                                class="w-full px-3 py-2 pr-14 bg-slate-50 border border-slate-300 rounded-lg text-slate-900 text-xs font-semibold focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 outline-none"
+                            >
+                            <button
+                                type="button"
+                                id="planning_group_clear"
+                                title="Kosongkan pilihan"
+                                class="{{ $selectedGroup !== '' ? '' : 'hidden' }} absolute right-7 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-600 px-1 text-xs"
+                            >
+                                <i class="fas fa-times"></i>
+                            </button>
+                            <span class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]">
+                                <i class="fas fa-chevron-down"></i>
+                            </span>
+                        </div>
+
+                        <div
+                            id="planning_group_panel"
+                            class="hidden absolute left-0 right-0 mt-1 z-50 bg-white border border-slate-300 rounded-lg shadow-xl overflow-hidden"
+                        >
+                            <ul
+                                id="planning_group_listbox"
+                                role="listbox"
+                                class="max-h-56 overflow-y-auto py-1 text-xs"
+                            ></ul>
+                            <div id="planning_group_empty" class="hidden px-3 py-2.5 text-xs text-slate-400 text-center">
+                                Kelompok tidak ditemukan
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </form>
     </div>
 
@@ -309,4 +379,180 @@
     </div>
 
 </div>
+
+<script>
+(function () {
+    const wrapper = document.getElementById('planning_group_combobox');
+    const hiddenEl = document.getElementById('planning_group');
+    const inputEl = document.getElementById('planning_group_input');
+    const clearEl = document.getElementById('planning_group_clear');
+    const panelEl = document.getElementById('planning_group_panel');
+    const listboxEl = document.getElementById('planning_group_listbox');
+    const emptyEl = document.getElementById('planning_group_empty');
+
+    if (!wrapper || !hiddenEl || !inputEl || !panelEl || !listboxEl) return;
+
+    const allOptions = @json($comboboxOptions);
+    let filteredOptions = allOptions.slice();
+    let activeIndex = -1;
+
+    function updateClearVisibility() {
+        if (!clearEl) return;
+        if (hiddenEl.value !== '' || inputEl.value.trim() !== '') {
+            clearEl.classList.remove('hidden');
+        } else {
+            clearEl.classList.add('hidden');
+        }
+    }
+
+    function renderOptions() {
+        listboxEl.innerHTML = '';
+        if (filteredOptions.length === 0) {
+            emptyEl.classList.remove('hidden');
+            return;
+        }
+        emptyEl.classList.add('hidden');
+
+        filteredOptions.forEach((opt, idx) => {
+            const li = document.createElement('li');
+            li.setAttribute('role', 'option');
+            li.setAttribute('data-value', opt.value);
+            const isSelected = opt.value === hiddenEl.value;
+            const isHighlighted = idx === activeIndex;
+            li.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            li.className = 'px-3 py-2 cursor-pointer flex items-center justify-between gap-2 ' +
+                (isHighlighted ? 'bg-emerald-100 text-emerald-950 font-semibold' :
+                (isSelected ? 'bg-emerald-50 text-emerald-800 font-bold' : 'text-slate-700 hover:bg-slate-100'));
+
+            const span = document.createElement('span');
+            span.className = 'truncate';
+            span.textContent = opt.label;
+            li.appendChild(span);
+
+            if (isSelected) {
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-check text-[10px] text-emerald-600 shrink-0';
+                li.appendChild(icon);
+            }
+
+            li.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                selectOption(opt);
+            });
+
+            listboxEl.appendChild(li);
+        });
+    }
+
+    function filterList(term) {
+        const q = String(term || '').trim().toLowerCase();
+        filteredOptions = q === ''
+            ? allOptions.slice()
+            : allOptions.filter(o => o.label.toLowerCase().includes(q));
+        activeIndex = filteredOptions.length > 0 ? 0 : -1;
+        renderOptions();
+    }
+
+    function openPanel() {
+        panelEl.classList.remove('hidden');
+        inputEl.setAttribute('aria-expanded', 'true');
+        inputEl.placeholder = 'Ketik nama kelompok...';
+        filterList('');
+        const currentIdx = filteredOptions.findIndex(o => o.value === hiddenEl.value);
+        activeIndex = currentIdx >= 0 ? currentIdx : (filteredOptions.length > 0 ? 0 : -1);
+        renderOptions();
+    }
+
+    function closePanel() {
+        panelEl.classList.add('hidden');
+        inputEl.setAttribute('aria-expanded', 'false');
+        inputEl.placeholder = 'Kosongkan = Semua Kelompok';
+        activeIndex = -1;
+    }
+
+    function selectOption(opt) {
+        hiddenEl.value = opt.value;
+        inputEl.value = opt.value === '' ? '' : opt.label;
+        updateClearVisibility();
+        closePanel();
+    }
+
+    inputEl.addEventListener('focus', () => {
+        openPanel();
+    });
+
+    inputEl.addEventListener('click', () => {
+        if (panelEl.classList.contains('hidden')) {
+            openPanel();
+        }
+    });
+
+    inputEl.addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (panelEl.classList.contains('hidden')) {
+            panelEl.classList.remove('hidden');
+            inputEl.setAttribute('aria-expanded', 'true');
+        }
+        if (val.trim() === '') {
+            hiddenEl.value = '';
+        } else {
+            const exact = allOptions.find(o => o.value !== '' && o.label.toLowerCase() === val.trim().toLowerCase());
+            if (exact) {
+                hiddenEl.value = exact.value;
+            }
+        }
+        updateClearVisibility();
+        filterList(val);
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+        const isOpen = !panelEl.classList.contains('hidden');
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!isOpen) {
+                openPanel();
+                return;
+            }
+            if (filteredOptions.length > 0) {
+                activeIndex = (activeIndex + 1) % filteredOptions.length;
+                renderOptions();
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (isOpen && filteredOptions.length > 0) {
+                activeIndex = activeIndex <= 0 ? filteredOptions.length - 1 : activeIndex - 1;
+                renderOptions();
+            }
+        } else if (e.key === 'Enter') {
+            if (isOpen && activeIndex >= 0 && filteredOptions[activeIndex]) {
+                e.preventDefault();
+                selectOption(filteredOptions[activeIndex]);
+            }
+        } else if (e.key === 'Escape') {
+            if (isOpen) {
+                e.preventDefault();
+                closePanel();
+            }
+        } else if (e.key === 'Tab') {
+            closePanel();
+        }
+    });
+
+    if (clearEl) {
+        clearEl.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            selectOption({ value: '', label: '' });
+            inputEl.focus();
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (!wrapper.contains(e.target)) {
+            closePanel();
+        }
+    });
+
+    updateClearVisibility();
+})();
+</script>
 @endsection

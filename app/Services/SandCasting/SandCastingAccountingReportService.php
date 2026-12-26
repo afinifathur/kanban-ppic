@@ -17,6 +17,8 @@ class SandCastingAccountingReportService
 {
     public const TIMEZONE = 'Asia/Jakarta';
 
+    public const EMPTY_GROUP_TOKEN = '__EMPTY__';
+
     public const STAGES = [
         'cor' => 'COR',
         'netto' => 'NETTO',
@@ -115,6 +117,7 @@ class SandCastingAccountingReportService
         }
 
         $format = in_array($filters['report_format'] ?? ($filters['format'] ?? 'detail'), ['summary', 'ringkas'], true) ? 'summary' : 'detail';
+        $planningGroups = $this->parsePlanningGroups($filters['planning_groups'] ?? ($filters['planning_group'] ?? []));
 
         // Fast query: Only select candidate lines with physical activity in the period
         $lineQuery = SandCastingCastingResultLine::query()
@@ -143,6 +146,10 @@ class SandCastingAccountingReportService
 
         if ($scope) {
             $lineQuery->whereHas('productionPlan', fn ($pq) => $pq->where('product_scope', $scope));
+        }
+
+        if (! empty($planningGroups)) {
+            $this->applyPlanningGroupFilter($lineQuery, $planningGroups);
         }
 
         if ($search !== '') {
@@ -184,6 +191,9 @@ class SandCastingAccountingReportService
                 'generated_at' => Carbon::now(self::TIMEZONE)->format('d/m/Y H:i:s'),
                 'generated_by' => $user?->name ?? 'System',
                 'product_scope' => $scope ?: 'Semua Scope',
+                'planning_group' => $planningGroups[0] ?? null,
+                'planning_groups' => $planningGroups,
+                'planning_groups_label' => $this->formatPlanningGroupsLabel($planningGroups),
                 'report_format' => $format,
                 'format_label' => $format === 'summary' ? 'Ringkas per Kode Produksi' : 'Detail per Heat Number',
             ],
@@ -226,6 +236,7 @@ class SandCastingAccountingReportService
         if ($scope === 'all') {
             $scope = null;
         }
+        $planningGroups = $this->parsePlanningGroups($filters['planning_groups'] ?? ($filters['planning_group'] ?? []));
 
         $lineQuery = SandCastingCastingResultLine::query()
             ->where(function (Builder $q) use ($cutoffEnd) {
@@ -244,6 +255,10 @@ class SandCastingAccountingReportService
 
         if ($scope) {
             $lineQuery->whereHas('productionPlan', fn ($pq) => $pq->where('product_scope', $scope));
+        }
+
+        if (! empty($planningGroups)) {
+            $this->applyPlanningGroupFilter($lineQuery, $planningGroups);
         }
 
         if ($search !== '') {
@@ -964,6 +979,9 @@ class SandCastingAccountingReportService
         $sheet->setCellValue('B3', $meta['product_scope']);
         $sheet->setCellValue('D3', 'Operator/User:');
         $sheet->setCellValue('E3', $meta['generated_by']);
+        $sheet->setCellValue('G2', 'Kelompok:');
+        $sheet->setCellValue('H2', $meta['planning_groups_label'] ?? 'Semua Kelompok');
+        $sheet->getStyle('G2')->getFont()->setBold(true);
 
         $sheet->getStyle('A2:A3')->getFont()->setBold(true);
         $sheet->getStyle('D2:D3')->getFont()->setBold(true);
@@ -1116,6 +1134,8 @@ class SandCastingAccountingReportService
         $sheet->setCellValue('B2', "{$meta['date_from']} s/d {$meta['date_to']}");
         $sheet->setCellValue('D2', 'Total Baris:');
         $sheet->setCellValue('E2', count($rows).' Kombinasi Kode + Heat');
+        $sheet->setCellValue('G2', 'Kelompok:');
+        $sheet->setCellValue('H2', $meta['planning_groups_label'] ?? 'Semua Kelompok');
 
         // Merged Header Rows: Row 4 (Parent) & Row 5 (Sub)
         // 8 Identity Columns (A through H)
@@ -1275,6 +1295,8 @@ class SandCastingAccountingReportService
         $sheet->setCellValue('B2', "{$meta['date_from']} s/d {$meta['date_to']}");
         $sheet->setCellValue('D2', 'Total Baris:');
         $sheet->setCellValue('E2', count($rows).' Kode Produksi');
+        $sheet->setCellValue('G2', 'Kelompok:');
+        $sheet->setCellValue('H2', $meta['planning_groups_label'] ?? 'Semua Kelompok');
 
         // Merged Header Rows: Row 4 (Parent) & Row 5 (Sub)
         // 9 Identity Columns (A through I)
@@ -1487,5 +1509,130 @@ class SandCastingAccountingReportService
             $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i);
             $sheet->getColumnDimension($colLetter)->setAutoSize(true);
         }
+    }
+
+    /**
+     * Parse and normalize planning_groups filter values (supports array or comma-separated string).
+     *
+     * @return array<int, string>
+     */
+    public function parsePlanningGroups(mixed $raw): array
+    {
+        if ($raw === null || $raw === '') {
+            return [];
+        }
+
+        $items = is_array($raw) ? $raw : explode(',', (string) $raw);
+        $normalized = [];
+
+        foreach ($items as $item) {
+            $trimmed = trim((string) $item);
+            if ($trimmed === '') {
+                continue;
+            }
+            if ($trimmed === '(Tanpa Kelompok)') {
+                $trimmed = self::EMPTY_GROUP_TOKEN;
+            }
+            $normalized[$trimmed] = true;
+        }
+
+        return array_keys($normalized);
+    }
+
+    /**
+     * Format active planning groups into a human-readable label for headers/exports.
+     *
+     * @param  array<int, string>  $planningGroups
+     */
+    public function formatPlanningGroupsLabel(array $planningGroups): string
+    {
+        if (empty($planningGroups)) {
+            return 'Semua Kelompok';
+        }
+
+        $labels = array_map(
+            fn (string $g) => $g === self::EMPTY_GROUP_TOKEN ? 'Tanpa Kelompok' : $g,
+            $planningGroups
+        );
+
+        return implode(', ', $labels);
+    }
+
+    /**
+     * Fetch distinct Sand Casting planning group titles respecting user product_scope.
+     *
+     * @return array<int, string>
+     */
+    public function getPlanningGroupOptions(?User $user = null, ?string $scopeOverride = null): array
+    {
+        $scope = $scopeOverride ?? $user?->product_scope;
+        if ($scope === 'all' || $scope === '') {
+            $scope = null;
+        }
+
+        $query = \App\Models\ProductionPlan::query()
+            ->where('production_domain', \App\Models\ProductionPlan::DOMAIN_SAND_CASTING)
+            ->whereNotNull('title')
+            ->where('title', '!=', '');
+
+        if ($scope) {
+            $query->where('product_scope', $scope);
+        }
+
+        return $query->distinct()
+            ->pluck('title')
+            ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Apply exclusive priority planning group filter on SandCastingCastingResultLine query:
+     * 1) Direct productionPlan when production_plan_id IS NOT NULL
+     * 2) Fallback castingOrderLine.productionPlan ONLY when production_plan_id IS NULL
+     *
+     * @param  array<int, string>  $planningGroups
+     */
+    protected function applyPlanningGroupFilter(Builder $query, array $planningGroups): void
+    {
+        if (empty($planningGroups)) {
+            return;
+        }
+
+        $hasEmpty = in_array(self::EMPTY_GROUP_TOKEN, $planningGroups, true);
+        $nonEmpty = array_values(array_filter($planningGroups, fn (string $v) => $v !== self::EMPTY_GROUP_TOKEN));
+
+        $query->where(function (Builder $outer) use ($hasEmpty, $nonEmpty) {
+            if (! empty($nonEmpty)) {
+                $outer->where(function (Builder $q) use ($nonEmpty) {
+                    $q->where(function (Builder $direct) use ($nonEmpty) {
+                        $direct->whereNotNull('production_plan_id')
+                            ->whereHas('productionPlan', fn (Builder $pq) => $pq->whereIn('title', $nonEmpty));
+                    })->orWhere(function (Builder $fallback) use ($nonEmpty) {
+                        $fallback->whereNull('production_plan_id')
+                            ->whereHas('castingOrderLine.productionPlan', fn (Builder $pq) => $pq->whereIn('title', $nonEmpty));
+                    });
+                });
+            }
+
+            if ($hasEmpty) {
+                $method = empty($nonEmpty) ? 'where' : 'orWhere';
+                $outer->{$method}(function (Builder $q) {
+                    $q->where(function (Builder $directEmpty) {
+                        $directEmpty->whereNotNull('production_plan_id')
+                            ->where(function (Builder $sub) {
+                                $sub->whereHas('productionPlan', fn (Builder $pq) => $pq->whereNull('title')->orWhere('title', ''))
+                                    ->orWhereDoesntHave('productionPlan');
+                            });
+                    })->orWhere(function (Builder $fallbackEmpty) {
+                        $fallbackEmpty->whereNull('production_plan_id')
+                            ->where(function (Builder $sub) {
+                                $sub->whereDoesntHave('castingOrderLine.productionPlan')
+                                    ->orWhereHas('castingOrderLine.productionPlan', fn (Builder $pq) => $pq->whereNull('title')->orWhere('title', ''));
+                            });
+                    });
+                });
+            }
+        });
     }
 }

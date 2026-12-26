@@ -426,6 +426,14 @@
                             <span class="text-sm sidebar-text ml-2">Laporan Defect (QC)</span>
                         </a>
                     </li>
+                    <li>
+                        <a href="{{ route('sand-casting.report.pengendalian-peti.index') }}"
+                            class="sidebar-link flex items-center px-6 py-2.5 hover:bg-slate-800 {{ request()->routeIs('sand-casting.report.pengendalian-peti.*') ? 'bg-emerald-600 text-white font-bold' : 'text-slate-300' }}"
+                            title="Pengendalian Peti">
+                            <i class="fas fa-box-open w-6 shrink-0 text-center"></i>
+                            <span class="text-sm sidebar-text ml-2">Pengendalian Peti</span>
+                        </a>
+                    </li>
 
                     <li class="sidebar-header px-6 pt-4 pb-2 text-xs font-semibold text-slate-500 uppercase">
                         <span class="sidebar-text">Lost Wax</span>
@@ -674,6 +682,16 @@
                                 title="Laporan Defect (QC)">
                                 <i class="fas fa-file-signature w-4 shrink-0 text-center text-xs opacity-70 mr-2"></i>
                                 <span class="text-sm sidebar-text">Laporan Defect (QC)</span>
+                            </a>
+                        </li>
+                        @endif
+                        @if(Auth::user() && Auth::user()->hasAnyPermission(['access_planning', 'access_execution', 'access_production_visibility', 'access_auditor_visibility']))
+                        <li>
+                            <a href="{{ route('sand-casting.report.pengendalian-peti.index') }}"
+                                class="sidebar-link flex items-center pl-10 pr-6 py-2 hover:bg-slate-800 {{ request()->routeIs('sand-casting.report.pengendalian-peti.*') ? 'text-white font-medium border-l-2 border-emerald-500' : 'text-slate-300' }}"
+                                title="Pengendalian Peti">
+                                <i class="fas fa-box-open w-4 shrink-0 text-center text-xs opacity-70 mr-2"></i>
+                                <span class="text-sm sidebar-text">Pengendalian Peti</span>
                             </a>
                         </li>
                         @endif

@@ -179,6 +179,7 @@
         <div class="meta">
             HORIZONTAL PRODUCTION TRACKING ({{ ($filters['report_format'] ?? 'detail') === 'summary' || ($filters['report_format'] ?? '') === 'ringkas' ? 'RINGKAS PER KODE PRODUKSI' : 'KODE PRODUKSI + HEAT NUMBER' }})
             | Periode: <strong>{{ \Carbon\Carbon::parse($filters['date_from'])->format('d/m/Y') }}</strong> s/d <strong>{{ \Carbon\Carbon::parse($filters['date_to'])->format('d/m/Y') }}</strong>
+            | Kelompok: <strong>{{ $data['meta']['planning_groups_label'] ?? 'Semua Kelompok' }}</strong>
             | Dicetak: <strong>{{ now()->setTimezone(\App\Services\SandCasting\SandCastingAccountingReportService::TIMEZONE)->format('d/m/Y H:i:s') }}</strong>
             | User: <strong>{{ auth()->user()->name ?? 'Accounting' }}</strong>
             | Total: <strong>{{ count($data['pergerakan']) }} {{ ($filters['report_format'] ?? 'detail') === 'summary' || ($filters['report_format'] ?? '') === 'ringkas' ? 'Kode Produksi' : 'Baris' }}</strong>
