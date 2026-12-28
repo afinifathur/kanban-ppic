@@ -23,7 +23,7 @@
         <a href="{{ route('sand-casting.report.pengendalian-peti.export.excel', $planGroup) }}" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold">
             <i class="fas fa-file-excel mr-1"></i>Export Excel
         </a>
-        <a href="{{ route('sand-casting.report.pengendalian-peti.export.pdf', $planGroup) }}" target="_blank" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">
+        <a href="{{ route('sand-casting.report.pengendalian-peti.export.pdf', array_merge(['planGroup' => $planGroup], $filters ?? [])) }}" target="_blank" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">
             <i class="fas fa-file-pdf mr-1"></i>Export PDF
         </a>
     </div>
@@ -32,9 +32,65 @@
 
 @section('content')
 <div class="max-w-7xl mx-auto px-4 py-5 space-y-4">
+    {{-- Filter Panel (Departemen & Mode Detail) --}}
+    @php
+        $activeDepartment = $filters['department'] ?? ($data['meta']['department'] ?? 'gudang_jadi');
+        $activeDetailMode = $filters['detail_mode'] ?? ($data['meta']['detail_mode'] ?? 'non_detail');
+        $isGudangJadi = $activeDepartment === 'gudang_jadi';
+    @endphp
+    <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+        <form action="{{ route('sand-casting.report.pengendalian-peti.report', $planGroup) }}" method="GET" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div>
+                <label for="department" class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Departemen
+                </label>
+                <select name="department" id="department"
+                        class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:bg-white focus:border-emerald-600 outline-none">
+                    @foreach(\App\Services\SandCasting\CrateControlReportService::FILTER_DEPARTMENTS as $deptKey => $deptLabel)
+                        <option value="{{ $deptKey }}" {{ $activeDepartment === $deptKey ? 'selected' : '' }}>
+                            {{ $deptLabel }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div>
+                <label for="detail_mode" class="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Mode Detail
+                </label>
+                <select name="detail_mode" id="detail_mode"
+                        {{ $isGudangJadi ? 'disabled' : '' }}
+                        class="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold outline-none {{ $isGudangJadi ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-slate-50 text-slate-900 focus:bg-white focus:border-emerald-600' }}">
+                    @foreach(\App\Services\SandCasting\CrateControlReportService::FILTER_DETAIL_MODES as $modeKey => $modeLabel)
+                        <option value="{{ $modeKey }}" {{ $activeDetailMode === $modeKey ? 'selected' : '' }}>
+                            {{ $modeLabel }}
+                        </option>
+                    @endforeach
+                </select>
+                <input type="hidden" name="detail_mode" id="detail_mode_fallback" value="{{ $activeDetailMode }}" {{ $isGudangJadi ? '' : 'disabled' }}>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button type="submit" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold">
+                    <i class="fas fa-filter mr-1"></i>Terapkan Filter
+                </button>
+                <a href="{{ route('sand-casting.report.pengendalian-peti.report', ['planGroup' => $planGroup, 'department' => 'gudang_jadi', 'detail_mode' => 'non_detail']) }}"
+                   class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold">
+                    Reset
+                </a>
+            </div>
+
+            <div class="text-[11px] text-slate-500">
+                <span id="detailModeHint" class="{{ $isGudangJadi ? '' : 'hidden' }}">
+                    Pilihan Detail tidak berpengaruh untuk Gudang Jadi (menampilkan semua departemen).
+                </span>
+            </div>
+        </form>
+    </div>
+
     {{-- Summary Strip --}}
     @php $sum = $data['summary']; @endphp
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+    <div class="grid grid-cols-2 sm:grid-cols-6 gap-3">
         <div class="bg-white border border-slate-200 rounded-xl p-3">
             <div class="text-[11px] text-slate-500 font-semibold">Total COR Good</div>
             <div class="text-lg font-black text-slate-900 font-mono">{{ number_format($sum['cor_good_pcs']) }} PCS</div>
@@ -54,6 +110,10 @@
         <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
             <div class="text-[11px] text-slate-600 font-semibold">COR Reject</div>
             <div class="text-lg font-black text-slate-700 font-mono">{{ number_format($sum['cor_reject_pcs']) }} PCS</div>
+        </div>
+        <div class="bg-orange-50 border border-orange-200 rounded-xl p-3">
+            <div class="text-[11px] text-orange-800 font-semibold">Belum Dicor</div>
+            <div class="text-lg font-black text-orange-700 font-mono">{{ number_format($sum['uncast_count'] ?? 0) }} Kode</div>
         </div>
     </div>
 
@@ -142,9 +202,13 @@
 
     {{-- Belum Masuk Peti --}}
     @if(!empty($data['unassigned_rows']))
+        @php
+            $unassignedHeatCount = count(array_filter($data['unassigned_rows'], fn (array $r) => ! ($r['is_uncast'] ?? false)));
+            $unassignedUncastCount = count($data['unassigned_rows']) - $unassignedHeatCount;
+        @endphp
         <div class="bg-white rounded-xl shadow-sm border border-amber-300 overflow-hidden">
             <div class="px-4 py-2.5 bg-amber-600 text-white text-xs font-bold">
-                <i class="fas fa-exclamation-circle mr-1.5"></i>Belum Masuk Peti ({{ count($data['unassigned_rows']) }} item)
+                <i class="fas fa-exclamation-circle mr-1.5"></i>Belum Masuk Peti ({{ $unassignedHeatCount }} item @if($unassignedUncastCount > 0)| {{ $unassignedUncastCount }} Belum Dicor @endif)
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse text-xs">
@@ -172,6 +236,7 @@
                     <tbody class="divide-y divide-amber-100">
                         @foreach($data['unassigned_rows'] as $row)
                             @php
+                                $isUncast = (bool) ($row['is_uncast'] ?? false);
                                 $corGood = (int) ($row['cor_good_pcs'] ?? 0);
                                 $corReject = (int) ($row['cor_reject_pcs'] ?? 0);
                                 $netto = (int) ($row['wip_by_stage']['netto'] ?? 0);
@@ -188,22 +253,32 @@
                             @endphp
                             <tr>
                                 <td class="py-2 px-2 font-mono font-bold">{{ $row['production_code'] }}</td>
-                                <td class="py-2 px-2 font-mono font-bold text-blue-700">{{ $row['heat_number'] }}</td>
+                                <td class="py-2 px-2 font-mono font-bold text-blue-700">{{ $isUncast ? '' : $row['heat_number'] }}</td>
                                 <td class="py-2 px-2">{{ $row['item_name'] }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono font-bold {{ $corGood > 0 ? 'bg-emerald-50 text-slate-900' : '' }}">{{ $corGood !== 0 ? number_format($corGood) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono">{{ $corReject !== 0 ? number_format($corReject) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $netto > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $netto !== 0 ? number_format($netto) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $rskNetto > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $rskNetto !== 0 ? number_format($rskNetto) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $od > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $od !== 0 ? number_format($od) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $rskOd > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $rskOd !== 0 ? number_format($rskOd) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $cnc > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $cnc !== 0 ? number_format($cnc) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $rskCnc > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $rskCnc !== 0 ? number_format($rskCnc) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $bor > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $bor !== 0 ? number_format($bor) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $rskBor > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $rskBor !== 0 ? number_format($rskBor) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $qc > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $qc !== 0 ? number_format($qc) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono {{ $rskQc > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $rskQc !== 0 ? number_format($rskQc) : '' }}</td>
-                                <td class="py-2 px-1.5 text-right font-mono font-bold {{ $gdJadi > 0 ? 'bg-emerald-50 text-emerald-800' : '' }}">{{ $gdJadi !== 0 ? number_format($gdJadi) : '' }}</td>
-                                <td class="py-2 px-2 text-center">{{ $row['status_label'] }}</td>
+                                @if($isUncast)
+                                    <td class="py-2 px-1.5 text-center font-bold bg-orange-100 text-orange-800">COR</td>
+                                @else
+                                    <td class="py-2 px-1.5 text-right font-mono font-bold {{ $corGood > 0 ? 'bg-emerald-50 text-slate-900' : '' }}">{{ $corGood !== 0 ? number_format($corGood) : '' }}</td>
+                                @endif
+                                <td class="py-2 px-1.5 text-right font-mono">{{ $isUncast ? '' : ($corReject !== 0 ? number_format($corReject) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $netto > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $isUncast ? '' : ($netto !== 0 ? number_format($netto) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $rskNetto > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $isUncast ? '' : ($rskNetto !== 0 ? number_format($rskNetto) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $od > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $isUncast ? '' : ($od !== 0 ? number_format($od) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $rskOd > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $isUncast ? '' : ($rskOd !== 0 ? number_format($rskOd) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $cnc > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $isUncast ? '' : ($cnc !== 0 ? number_format($cnc) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $rskCnc > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $isUncast ? '' : ($rskCnc !== 0 ? number_format($rskCnc) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $bor > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $isUncast ? '' : ($bor !== 0 ? number_format($bor) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $rskBor > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $isUncast ? '' : ($rskBor !== 0 ? number_format($rskBor) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $qc > 0 ? 'bg-emerald-50 font-bold text-slate-900' : '' }}">{{ $isUncast ? '' : ($qc !== 0 ? number_format($qc) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono {{ !$isUncast && $rskQc > 0 ? 'text-rose-600 font-bold' : '' }}">{{ $isUncast ? '' : ($rskQc !== 0 ? number_format($rskQc) : '') }}</td>
+                                <td class="py-2 px-1.5 text-right font-mono font-bold {{ !$isUncast && $gdJadi > 0 ? 'bg-emerald-50 text-emerald-800' : '' }}">{{ $isUncast ? '' : ($gdJadi !== 0 ? number_format($gdJadi) : '') }}</td>
+                                <td class="py-2 px-2 text-center">
+                                    @if($isUncast)
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-800">BELUM DICOR</span>
+                                    @else
+                                        {{ $row['status_label'] }}
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                     </tbody>
@@ -243,4 +318,29 @@
         </div>
     @endif
 </div>
+
+<script>
+(function () {
+    const deptEl = document.getElementById('department');
+    const modeEl = document.getElementById('detail_mode');
+    const fallbackEl = document.getElementById('detail_mode_fallback');
+    const hintEl = document.getElementById('detailModeHint');
+    if (!deptEl || !modeEl || !fallbackEl) return;
+
+    function syncDetailModeState() {
+        const isGd = deptEl.value === 'gudang_jadi';
+        modeEl.disabled = isGd;
+        fallbackEl.disabled = !isGd;
+        fallbackEl.value = modeEl.value;
+        if (hintEl) {
+            hintEl.classList.toggle('hidden', !isGd);
+        }
+        modeEl.className = 'w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold outline-none ' +
+            (isGd ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'bg-slate-50 text-slate-900 focus:bg-white focus:border-emerald-600');
+    }
+
+    deptEl.addEventListener('change', syncDetailModeState);
+    modeEl.addEventListener('change', () => { fallbackEl.value = modeEl.value; });
+})();
+</script>
 @endsection

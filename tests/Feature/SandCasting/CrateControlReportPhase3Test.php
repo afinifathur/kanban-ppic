@@ -490,8 +490,9 @@ class CrateControlReportPhase3Test extends TestCase
         $this->assertSame(3, $row2['rusak_by_stage']['bor']);
         $this->assertSame(4, $row2['rusak_by_stage']['qc']);
         $this->assertSame(9, $row2['total_rusak_pcs']);
-        $this->assertSame(51, $row2['total_wip_pcs']); // 28 (cnc) + 23 (qc)
-        $this->assertSame(0, $row2['gudang_jadi_pcs']);
+        $this->assertSame(28, $row2['total_wip_pcs']); // 28 (cnc); ktr2b finished QC -> 23 GD JADI
+        $this->assertSame(23, $row2['gudang_jadi_pcs']);
+        $this->assertSame('PROSES WIP', $row2['status_label']);
         $this->assertSame(60, $row2['gudang_jadi_pcs'] + $row2['total_wip_pcs'] + array_sum($row2['rusak_by_stage']));
 
         // PDF contains 17 columns & rsk-positive

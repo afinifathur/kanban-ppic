@@ -140,12 +140,36 @@ class CrateControlReportController extends Controller
     }
 
     /**
+     * Validate report filter query parameters (department & detail_mode).
+     *
+     * @return array{department: string, detail_mode: string}
+     *
+     * @throws ValidationException
+     */
+    protected function validateReportFilters(Request $request): array
+    {
+        $validated = $request->validate([
+            'department' => 'nullable|string|in:netto,bubut_od,bubut_cnc,bor,qc,gudang_jadi',
+            'detail_mode' => 'nullable|string|in:non_detail,detail',
+        ], [
+            'department.in' => 'Pilihan departemen tidak valid.',
+            'detail_mode.in' => 'Pilihan mode detail tidak valid.',
+        ]);
+
+        return [
+            'department' => ! empty($validated['department']) ? (string) $validated['department'] : 'gudang_jadi',
+            'detail_mode' => ! empty($validated['detail_mode']) ? (string) $validated['detail_mode'] : 'non_detail',
+        ];
+    }
+
+    /**
      * Show live Crate Control Report grouped by Nomor Peti for a Sand Casting Plan Group.
      */
     public function report(Request $request, ProductionPlanGroup $planGroup): View|JsonResponse
     {
         try {
-            $data = $this->crateService->getReportData($planGroup, $request->user());
+            $filters = $this->validateReportFilters($request);
+            $data = $this->crateService->getReportData($planGroup, $request->user(), $filters);
             $canMutate = $this->crateService->canMutate($request->user());
 
             if ($request->wantsJson() || $request->ajax() || ! view()->exists('sand-casting.report.crate-control.report')) {
@@ -155,12 +179,22 @@ class CrateControlReportController extends Controller
                 ]);
             }
 
-            return view('sand-casting.report.crate-control.report', compact('planGroup', 'data', 'canMutate'));
+            return view('sand-casting.report.crate-control.report', compact('planGroup', 'data', 'canMutate', 'filters'));
         } catch (AuthorizationException $e) {
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json(['success' => false, 'message' => $e->getMessage()], 403);
             }
             abort(403, $e->getMessage());
+        } catch (ValidationException $e) {
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Parameter filter tidak valid.',
+                    'errors' => $e->errors(),
+                ], 422);
+            }
+
+            return back()->withErrors($e->validator);
         } catch (InvalidArgumentException $e) {
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json(['success' => false, 'message' => $e->getMessage()], 404);
@@ -172,14 +206,17 @@ class CrateControlReportController extends Controller
     /**
      * Printable A4 Landscape PDF view for Crate Control Report.
      */
-    public function exportPdf(Request $request, ProductionPlanGroup $planGroup): View
+    public function exportPdf(Request $request, ProductionPlanGroup $planGroup): View|RedirectResponse
     {
         try {
-            $data = $this->crateService->getReportData($planGroup, $request->user());
+            $filters = $this->validateReportFilters($request);
+            $data = $this->crateService->getReportData($planGroup, $request->user(), $filters);
 
-            return view('sand-casting.report.crate-control.print', compact('planGroup', 'data'));
+            return view('sand-casting.report.crate-control.print', compact('planGroup', 'data', 'filters'));
         } catch (AuthorizationException $e) {
             abort(403, $e->getMessage());
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->validator);
         } catch (InvalidArgumentException $e) {
             abort(404, $e->getMessage());
         }

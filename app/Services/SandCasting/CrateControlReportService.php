@@ -31,6 +31,20 @@ class CrateControlReportService
         'qc',
     ];
 
+    public const FILTER_DEPARTMENTS = [
+        'netto' => 'Netto',
+        'bubut_od' => 'OD',
+        'bubut_cnc' => 'Bubut CNC',
+        'bor' => 'BOR',
+        'qc' => 'QC',
+        'gudang_jadi' => 'Gudang Jadi',
+    ];
+
+    public const FILTER_DETAIL_MODES = [
+        'non_detail' => 'Non-Detail',
+        'detail' => 'Detail',
+    ];
+
     public function __construct(
         private readonly SandCastingQuantityResolverService $quantityResolver,
         private readonly SandCastingAccountingReportService $accountingService
@@ -158,6 +172,8 @@ class CrateControlReportService
         $this->authorizeView($user, $planGroup);
 
         $planGroup->load(['items' => fn ($q) => $q->orderBy('code', 'asc')]);
+        $planGroup->load(['items' => fn ($q) => $q->orderBy('code', 'asc')->orderBy('id', 'asc')]);
+
         $lines = $this->getValidResultLinesForPlanGroup($planGroup);
         $validCombos = $this->extractValidCodeHeatCombinations($lines);
         $validKeysMap = array_fill_keys(array_keys($validCombos), true);
@@ -255,7 +271,9 @@ class CrateControlReportService
         $this->authorizeMutate($user, $planGroup);
 
         return DB::transaction(function () use ($planGroup, $assignmentsInput, $user) {
-            $lines = $this->getValidResultLinesForPlanGroup($planGroup);
+            $planGroup->load(['items' => fn ($q) => $q->orderBy('code', 'asc')->orderBy('id', 'asc')]);
+
+        $lines = $this->getValidResultLinesForPlanGroup($planGroup);
             $validCombos = $this->extractValidCodeHeatCombinations($lines);
 
             $savedCount = 0;
@@ -336,11 +354,30 @@ class CrateControlReportService
      * Build live Crate Control Report dataset grouped by Nomor Peti (plus Belum Masuk Peti).
      * Reuses SandCastingQuantityResolverService per KTR, then aggregates by Code + Heat via SandCastingAccountingReportService.
      *
+     * @param  array{department?: string|null, detail_mode?: string|null}  $filters
      * @return array<string, mixed>
      */
-    public function getReportData(ProductionPlanGroup $planGroup, User $user): array
+    public function getReportData(ProductionPlanGroup $planGroup, User $user, array $filters = []): array
     {
         $this->authorizeView($user, $planGroup);
+
+        $department = trim((string) ($filters['department'] ?? 'gudang_jadi'));
+        if ($department === '') {
+            $department = 'gudang_jadi';
+        }
+        if (! array_key_exists($department, self::FILTER_DEPARTMENTS)) {
+            throw new InvalidArgumentException("Filter departemen '{$department}' tidak valid.");
+        }
+
+        $detailMode = trim((string) ($filters['detail_mode'] ?? 'non_detail'));
+        if ($detailMode === '') {
+            $detailMode = 'non_detail';
+        }
+        if (! array_key_exists($detailMode, self::FILTER_DETAIL_MODES)) {
+            throw new InvalidArgumentException("Filter detail_mode '{$detailMode}' tidak valid.");
+        }
+
+        $planGroup->load(['items' => fn ($q) => $q->orderBy('code', 'asc')->orderBy('id', 'asc')]);
 
         $lines = $this->getValidResultLinesForPlanGroup($planGroup);
         $validCombos = $this->extractValidCodeHeatCombinations($lines);
@@ -351,6 +388,13 @@ class CrateControlReportService
         // 1. Evaluate each KTR once using SandCastingQuantityResolverService (zero double counting)
         $rawKtrRows = [];
         $wipByCodeHeat = [];
+        $gdByCodeHeat = [];
+        $hasPendingGudangReceiveByCodeHeat = [];
+
+        $pgWipPcs = array_fill_keys(self::WIP_STAGES, 0);
+        $pgWipKg = array_fill_keys(self::WIP_STAGES, 0.0);
+        $pgGdPcs = 0;
+        $pgGdKg = 0.0;
 
         foreach ($lines as $line) {
             $eval = $this->evaluateKtrLine($line);
@@ -359,9 +403,23 @@ class CrateControlReportService
             $key = PackingCrateAssignment::makeCodeHeatKey($eval['code'], $eval['heat_number']);
             if (! isset($wipByCodeHeat[$key])) {
                 $wipByCodeHeat[$key] = array_fill_keys(self::WIP_STAGES, 0);
+                $gdByCodeHeat[$key] = 0;
+                $hasPendingGudangReceiveByCodeHeat[$key] = false;
             }
+            $ktrUnitWeight = (float) ($eval['unit_weight_kg'] ?? 0.0);
             if ($eval['wip_pcs'] > 0 && isset($wipByCodeHeat[$key][$eval['wip_stage']])) {
                 $wipByCodeHeat[$key][$eval['wip_stage']] += $eval['wip_pcs'];
+                $pgWipPcs[$eval['wip_stage']] += $eval['wip_pcs'];
+                $pgWipKg[$eval['wip_stage']] += $eval['wip_pcs'] * $ktrUnitWeight;
+            }
+            $gdPcs = (int) ($eval['gudang_jadi_pcs'] ?? 0);
+            $gdByCodeHeat[$key] += $gdPcs;
+            if ($gdPcs > 0) {
+                $pgGdPcs += $gdPcs;
+                $pgGdKg += $gdPcs * $ktrUnitWeight;
+                if (! ($eval['is_gudang_receive_done'] ?? false)) {
+                    $hasPendingGudangReceiveByCodeHeat[$key] = true;
+                }
             }
         }
 
@@ -372,19 +430,20 @@ class CrateControlReportService
         $rows = [];
         $groupedByCrate = [];
         $unassignedRows = [];
+        $codesWithHeat = [];
 
         foreach ($aggregated['rows'] as $aggRow) {
             $code = (string) $aggRow['code'];
             $heat = (string) $aggRow['heat_number'];
+            $codesWithHeat[$code] = true;
             $key = PackingCrateAssignment::makeCodeHeatKey($code, $heat);
             $assignment = $activeAssignments[$key] ?? null;
             $crateNumber = $assignment ? trim((string) $assignment->crate_number) : '';
 
             $corGood = (int) ($aggRow['batch_cor_good_pcs'] ?? 0);
             $corReject = (int) ($aggRow['stages']['cor']['rusak'] ?? 0);
-            $gudangJadi = ($aggRow['stages']['gudang_jadi']['is_done'] ?? false)
-                ? (int) ($aggRow['stages']['gudang_jadi']['output'] ?? 0)
-                : 0;
+            $gudangJadi = (int) ($gdByCodeHeat[$key] ?? 0);
+            $hasPendingGdReceive = (bool) ($hasPendingGudangReceiveByCodeHeat[$key] ?? false);
 
             $wipStages = $wipByCodeHeat[$key] ?? array_fill_keys(self::WIP_STAGES, 0);
             $totalWip = array_sum($wipStages);
@@ -397,9 +456,13 @@ class CrateControlReportService
             ];
             $totalRusak = array_sum($rusakByStage);
 
-            $statusLabel = $totalWip === 0 && $gudangJadi > 0
-                ? 'SELESAI GUDANG JADI'
-                : ($totalWip === 0 && $gudangJadi === 0 && $corGood > 0 ? 'RUSAK TOTAL' : 'PROSES WIP');
+            if ($totalWip === 0 && $gudangJadi === 0 && $corGood > 0) {
+                $statusLabel = 'RUSAK TOTAL';
+            } elseif ($totalWip === 0 && $gudangJadi > 0 && ! $hasPendingGdReceive) {
+                $statusLabel = 'SELESAI GUDANG JADI';
+            } else {
+                $statusLabel = 'PROSES WIP';
+            }
 
             $row = [
                 'crate_number' => $crateNumber !== '' ? $crateNumber : null,
@@ -419,8 +482,13 @@ class CrateControlReportService
                 'total_wip_pcs' => $totalWip,
                 'total_rusak_pcs' => $totalRusak,
                 'gudang_jadi_pcs' => $gudangJadi,
+                'is_uncast' => false,
                 'status_label' => $statusLabel,
             ];
+
+            if (! $this->matchesDepartmentFilter($row, $department, $detailMode)) {
+                continue;
+            }
 
             $rows[] = $row;
 
@@ -428,6 +496,62 @@ class CrateControlReportService
                 $groupedByCrate[$crateNumber][] = $row;
             } else {
                 $unassignedRows[] = $row;
+            }
+        }
+
+        // 4. Append active Sand Casting ProductionPlans with no CastingResult/Heat Number ("BELUM DICOR")
+        // Only shown on Gudang Jadi (all departments), placed at the end of Belum Masuk Peti.
+        if ($department === 'gudang_jadi') {
+            $emptyStages = [];
+            foreach (['cor', 'netto', 'bubut_od', 'bubut_cnc', 'bor', 'qc', 'gudang_jadi'] as $stg) {
+                $emptyStages[$stg] = [
+                    'hasil' => null,
+                    'rusak' => null,
+                    'output' => null,
+                    'hasil_pcs' => null,
+                    'rusak_pcs' => null,
+                    'output_pcs' => null,
+                    'is_done' => false,
+                ];
+            }
+
+            foreach ($planGroup->items as $plan) {
+                if ($plan->production_domain !== ProductionPlan::DOMAIN_SAND_CASTING) {
+                    continue;
+                }
+                if ((bool) $plan->is_closed) {
+                    continue;
+                }
+                $planCode = trim((string) $plan->code);
+                if ($planCode === '' || isset($codesWithHeat[$planCode])) {
+                    continue;
+                }
+
+                $uncastRow = [
+                    'crate_number' => null,
+                    'production_plan_id' => $plan->id,
+                    'production_code' => $planCode,
+                    'heat_number' => null,
+                    'cast_date' => '-',
+                    'item_name' => (string) ($plan->item_name ?? '-'),
+                    'aisi' => (string) ($plan->aisi ?? '-'),
+                    'size' => (string) ($plan->size ?? '-'),
+                    'customer' => (string) ($plan->customer ?? '-'),
+                    'ktr_count' => 0,
+                    'cor_good_pcs' => 0,
+                    'cor_reject_pcs' => 0,
+                    'stages' => $emptyStages,
+                    'wip_by_stage' => array_fill_keys(self::WIP_STAGES, 0),
+                    'rusak_by_stage' => array_fill_keys(self::WIP_STAGES, 0),
+                    'total_wip_pcs' => 0,
+                    'total_rusak_pcs' => 0,
+                    'gudang_jadi_pcs' => 0,
+                    'is_uncast' => true,
+                    'status_label' => 'BELUM DICOR',
+                ];
+
+                $rows[] = $uncastRow;
+                $unassignedRows[] = $uncastRow;
             }
         }
 
@@ -450,8 +574,18 @@ class CrateControlReportService
                 'product_scope' => $planGroup->product_scope,
                 'generated_at' => Carbon::now(self::TIMEZONE)->format('d/m/Y H:i:s'),
                 'generated_by' => $user->name,
+                'department' => $department,
+                'department_label' => self::FILTER_DEPARTMENTS[$department],
+                'detail_mode' => $detailMode,
+                'detail_mode_label' => $department === 'gudang_jadi' ? 'Semua Departemen' : self::FILTER_DETAIL_MODES[$detailMode],
             ],
             'summary' => $this->sumReportTotals($rows),
+            'plan_group_summary' => [
+                'wip_by_stage' => $pgWipPcs,
+                'wip_weight_by_stage' => array_map(static fn (float $kg): float => round($kg, 2), $pgWipKg),
+                'gudang_jadi_pcs' => $pgGdPcs,
+                'gudang_jadi_kg' => round($pgGdKg, 2),
+            ],
             'crate_groups' => $crateGroups,
             'unassigned_rows' => $unassignedRows,
             'rows' => $rows,
@@ -580,7 +714,7 @@ class CrateControlReportService
 
         $rootGood = (int) $line->qty_good;
         $corReject = (int) $line->qty_reject;
-        $unitWeight = SandCastingAccountingReportService::resolveUnitWeightKg($line);
+        $unitWeight = $this->resolveKtrUnitWeightKg($line, $plan);
 
         $doneStages = [];
         foreach ($line->stageExecutions as $exec) {
@@ -637,16 +771,21 @@ class CrateControlReportService
             }
         }
 
+        $isQcOrGdDone = isset($doneStages['qc']) || isset($doneStages['gudang_jadi']);
+        $isGudangReceiveDone = isset($doneStages['gudang_jadi']);
+
         $wipStage = match ($highestDoneStage) {
             null => 'netto',
             'netto' => 'bubut_od',
             'bubut_od' => 'bubut_cnc',
             'bubut_cnc' => 'bor',
             'bor' => 'qc',
-            'qc' => 'qc',
-            'gudang_jadi' => 'completed',
+            'qc', 'gudang_jadi' => 'completed',
         };
-        $wipPcs = $highestDoneStage === 'gudang_jadi' ? 0 : $highestDoneOutput;
+        $wipPcs = $isQcOrGdDone ? 0 : $highestDoneOutput;
+        $gudangJadiPcs = isset($doneStages['qc'])
+            ? (int) ($stageData['qc']['output_pcs'] ?? 0)
+            : (isset($doneStages['gudang_jadi']) ? (int) ($stageData['gudang_jadi']['output_pcs'] ?? 0) : 0);
 
         return [
             'id' => $line->id,
@@ -664,8 +803,60 @@ class CrateControlReportService
             'unit_weight_kg' => $unitWeight,
             'wip_stage' => $wipStage,
             'wip_pcs' => $wipPcs,
+            'gudang_jadi_pcs' => $gudangJadiPcs,
+            'is_gudang_receive_done' => $isGudangReceiveDone,
             'stages' => $stageData,
         ];
+    }
+
+    /**
+     * Resolve unit weight (KG per PCS) for a KTR line:
+     * 1) line.unit_weight_kg (> 0)
+     * 2) resolved ProductionPlan.weight (> 0), including castingOrderLine->productionPlan fallback
+     * 3) 0.0
+     */
+    protected function resolveKtrUnitWeightKg(SandCastingCastingResultLine $line, ?ProductionPlan $plan): float
+    {
+        if ($line->unit_weight_kg !== null && (float) $line->unit_weight_kg > 0) {
+            return (float) $line->unit_weight_kg;
+        }
+
+        if ($plan && $plan->weight !== null && (float) $plan->weight > 0) {
+            return (float) $plan->weight;
+        }
+
+        return 0.0;
+    }
+
+    /**
+     * Evaluate whether an aggregated (Code + Heat) item matches the active department and detail_mode filter.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    protected function matchesDepartmentFilter(array $row, string $department, string $detailMode): bool
+    {
+        if ($department === 'gudang_jadi') {
+            return true;
+        }
+
+        $targetIdx = array_search($department, self::WIP_STAGES, true);
+        if ($targetIdx === false) {
+            return true;
+        }
+
+        $wipByStage = $row['wip_by_stage'] ?? [];
+
+        if ($detailMode === 'detail') {
+            $sum = 0;
+            for ($i = 0; $i <= $targetIdx; $i++) {
+                $stgKey = self::WIP_STAGES[$i];
+                $sum += (int) ($wipByStage[$stgKey] ?? 0);
+            }
+
+            return $sum > 0;
+        }
+
+        return ((int) ($wipByStage[$department] ?? 0)) > 0;
     }
 
     /**
@@ -676,6 +867,8 @@ class CrateControlReportService
     {
         $wipTotals = array_fill_keys(self::WIP_STAGES, 0);
         $rusakTotals = array_fill_keys(self::WIP_STAGES, 0);
+        $itemCount = 0;
+        $uncastCount = 0;
         $corGood = 0;
         $corReject = 0;
         $totalWip = 0;
@@ -683,6 +876,12 @@ class CrateControlReportService
         $gudangJadi = 0;
 
         foreach ($rows as $row) {
+            if ($row['is_uncast'] ?? false) {
+                $uncastCount++;
+                continue;
+            }
+
+            $itemCount++;
             $corGood += (int) ($row['cor_good_pcs'] ?? 0);
             $corReject += (int) ($row['cor_reject_pcs'] ?? 0);
             $totalWip += (int) ($row['total_wip_pcs'] ?? 0);
@@ -696,7 +895,8 @@ class CrateControlReportService
         }
 
         return [
-            'item_count' => count($rows),
+            'item_count' => $itemCount,
+            'uncast_count' => $uncastCount,
             'cor_good_pcs' => $corGood,
             'cor_reject_pcs' => $corReject,
             'wip_by_stage' => $wipTotals,
@@ -912,27 +1112,28 @@ class CrateControlReportService
 
         foreach ($orderedRows as $item) {
             $crateDisplay = $item['crate_number'] !== null ? (string) $item['crate_number'] : 'Belum Masuk Peti';
+            $isUncast = (bool) ($item['is_uncast'] ?? false);
             $sheet->fromArray([
                 $crateDisplay,
                 $item['production_code'],
-                $item['heat_number'],
+                $isUncast ? '' : $item['heat_number'],
                 $item['item_name'],
                 $item['aisi'],
                 $item['size'],
                 $item['customer'],
-                $blankZero((int) $item['cor_good_pcs']),
-                $blankZero((int) ($item['cor_reject_pcs'] ?? 0)),
-                $blankZero((int) ($item['wip_by_stage']['netto'] ?? 0)),
-                $blankZero((int) ($item['rusak_by_stage']['netto'] ?? 0)),
-                $blankZero((int) ($item['wip_by_stage']['bubut_od'] ?? 0)),
-                $blankZero((int) ($item['rusak_by_stage']['bubut_od'] ?? 0)),
-                $blankZero((int) ($item['wip_by_stage']['bubut_cnc'] ?? 0)),
-                $blankZero((int) ($item['rusak_by_stage']['bubut_cnc'] ?? 0)),
-                $blankZero((int) ($item['wip_by_stage']['bor'] ?? 0)),
-                $blankZero((int) ($item['rusak_by_stage']['bor'] ?? 0)),
-                $blankZero((int) ($item['wip_by_stage']['qc'] ?? 0)),
-                $blankZero((int) ($item['rusak_by_stage']['qc'] ?? 0)),
-                $blankZero((int) $item['gudang_jadi_pcs']),
+                $isUncast ? 'COR' : $blankZero((int) $item['cor_good_pcs']),
+                $isUncast ? null : $blankZero((int) ($item['cor_reject_pcs'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['wip_by_stage']['netto'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['rusak_by_stage']['netto'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['wip_by_stage']['bubut_od'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['rusak_by_stage']['bubut_od'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['wip_by_stage']['bubut_cnc'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['rusak_by_stage']['bubut_cnc'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['wip_by_stage']['bor'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['rusak_by_stage']['bor'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['wip_by_stage']['qc'] ?? 0)),
+                $isUncast ? null : $blankZero((int) ($item['rusak_by_stage']['qc'] ?? 0)),
+                $isUncast ? null : $blankZero((int) $item['gudang_jadi_pcs']),
                 $item['status_label'],
             ], null, "A{$r}", true);
             $r++;

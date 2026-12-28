@@ -87,6 +87,29 @@
             color: #dc2626 !important;
             font-weight: bold;
         }
+        td.cor-uncast {
+            background-color: #FFEDD5 !important;
+            color: #9A3412 !important;
+            font-weight: bold;
+            text-align: center;
+        }
+        tr.plan-group-summary-row td {
+            background-color: #EFF6FF !important;
+            color: #0f172a !important;
+            font-weight: bold;
+            font-size: 7pt;
+            border-top: 2px solid #17365D;
+            border-bottom: 2px solid #17365D;
+            padding: 3.5px 2px;
+            vertical-align: middle;
+        }
+        .summary-kg {
+            display: block;
+            font-size: 6.5pt;
+            font-weight: normal;
+            color: #334155;
+            margin-top: 1px;
+        }
         .section-title-stale {
             background: #be123c !important;
             color: #ffffff !important;
@@ -138,6 +161,8 @@
         <h1>LAPORAN PENGENDALIAN PETI — SAND CASTING</h1>
         <div class="meta">
             Plan Group: <strong>{{ $data['meta']['plan_group_title'] }}</strong>
+            | Departemen: <strong>{{ $data['meta']['department_label'] ?? 'Gudang Jadi' }}</strong>
+            | Mode: <strong>{{ $data['meta']['detail_mode_label'] ?? 'Semua Departemen' }}</strong>
             | Tanggal Plan: <strong>{{ $data['meta']['plan_date'] ?? '-' }}</strong>
             | Dicetak: <strong>{{ $data['meta']['generated_at'] }}</strong>
             | User: <strong>{{ $data['meta']['generated_by'] }}</strong>
@@ -167,6 +192,30 @@
             </tr>
         </thead>
         <tbody>
+            @php
+                $pgSummary = $data['plan_group_summary'] ?? [];
+                $pgWip = $pgSummary['wip_by_stage'] ?? [];
+                $pgKg = $pgSummary['wip_weight_by_stage'] ?? [];
+                $pgGdPcs = (int) ($pgSummary['gudang_jadi_pcs'] ?? 0);
+                $pgGdKg = (float) ($pgSummary['gudang_jadi_kg'] ?? 0.0);
+            @endphp
+            <tr class="plan-group-summary-row">
+                <td colspan="3">TOTAL PLAN GROUP</td>
+                <td></td>
+                <td></td>
+                <td class="text-right font-mono">{{ number_format((int) ($pgWip['netto'] ?? 0)) }} PCS<span class="summary-kg">{{ number_format((float) ($pgKg['netto'] ?? 0.0), 2) }} KG</span></td>
+                <td></td>
+                <td class="text-right font-mono">{{ number_format((int) ($pgWip['bubut_od'] ?? 0)) }} PCS<span class="summary-kg">{{ number_format((float) ($pgKg['bubut_od'] ?? 0.0), 2) }} KG</span></td>
+                <td></td>
+                <td class="text-right font-mono">{{ number_format((int) ($pgWip['bubut_cnc'] ?? 0)) }} PCS<span class="summary-kg">{{ number_format((float) ($pgKg['bubut_cnc'] ?? 0.0), 2) }} KG</span></td>
+                <td></td>
+                <td class="text-right font-mono">{{ number_format((int) ($pgWip['bor'] ?? 0)) }} PCS<span class="summary-kg">{{ number_format((float) ($pgKg['bor'] ?? 0.0), 2) }} KG</span></td>
+                <td></td>
+                <td class="text-right font-mono">{{ number_format((int) ($pgWip['qc'] ?? 0)) }} PCS<span class="summary-kg">{{ number_format((float) ($pgKg['qc'] ?? 0.0), 2) }} KG</span></td>
+                <td></td>
+                <td class="text-right font-mono">{{ number_format($pgGdPcs) }} PCS<span class="summary-kg">{{ number_format($pgGdKg, 2) }} KG</span></td>
+                <td></td>
+            </tr>
             @foreach($data['crate_groups'] as $grp)
                 <tr class="crate-separator">
                     <td colspan="17">
@@ -212,13 +261,18 @@
             @endforeach
 
             @if(!empty($data['unassigned_rows']))
+                @php
+                    $unassignedHeatCount = count(array_filter($data['unassigned_rows'], fn (array $r) => ! ($r['is_uncast'] ?? false)));
+                    $unassignedUncastCount = count($data['unassigned_rows']) - $unassignedHeatCount;
+                @endphp
                 <tr class="crate-separator">
                     <td colspan="17">
-                        BELUM MASUK PETI — {{ count($data['unassigned_rows']) }} Item
+                        BELUM MASUK PETI — {{ $unassignedHeatCount }} Item @if($unassignedUncastCount > 0)| Belum Dicor: {{ $unassignedUncastCount }} Item @endif
                     </td>
                 </tr>
                 @foreach($data['unassigned_rows'] as $row)
                     @php
+                        $isUncast = (bool) ($row['is_uncast'] ?? false);
                         $corGood = (int) ($row['cor_good_pcs'] ?? 0);
                         $corReject = (int) ($row['cor_reject_pcs'] ?? 0);
                         $netto = (int) ($row['wip_by_stage']['netto'] ?? 0);
@@ -235,21 +289,25 @@
                     @endphp
                     <tr>
                         <td class="font-mono font-bold">{{ $row['production_code'] }}</td>
-                        <td class="font-mono font-bold">{{ $row['heat_number'] }}</td>
+                        <td class="font-mono font-bold">{{ $isUncast ? '' : $row['heat_number'] }}</td>
                         <td>{{ $row['item_name'] }}</td>
-                        <td class="text-right font-mono {{ $corGood > 0 ? 'qty-positive' : '' }}">{{ $corGood !== 0 ? number_format($corGood) : '' }}</td>
-                        <td class="text-right font-mono">{{ $corReject !== 0 ? number_format($corReject) : '' }}</td>
-                        <td class="text-right font-mono {{ $netto > 0 ? 'qty-positive' : '' }}">{{ $netto !== 0 ? number_format($netto) : '' }}</td>
-                        <td class="text-right font-mono {{ $rskNetto > 0 ? 'rsk-positive' : '' }}">{{ $rskNetto !== 0 ? number_format($rskNetto) : '' }}</td>
-                        <td class="text-right font-mono {{ $od > 0 ? 'qty-positive' : '' }}">{{ $od !== 0 ? number_format($od) : '' }}</td>
-                        <td class="text-right font-mono {{ $rskOd > 0 ? 'rsk-positive' : '' }}">{{ $rskOd !== 0 ? number_format($rskOd) : '' }}</td>
-                        <td class="text-right font-mono {{ $cnc > 0 ? 'qty-positive' : '' }}">{{ $cnc !== 0 ? number_format($cnc) : '' }}</td>
-                        <td class="text-right font-mono {{ $rskCnc > 0 ? 'rsk-positive' : '' }}">{{ $rskCnc !== 0 ? number_format($rskCnc) : '' }}</td>
-                        <td class="text-right font-mono {{ $bor > 0 ? 'qty-positive' : '' }}">{{ $bor !== 0 ? number_format($bor) : '' }}</td>
-                        <td class="text-right font-mono {{ $rskBor > 0 ? 'rsk-positive' : '' }}">{{ $rskBor !== 0 ? number_format($rskBor) : '' }}</td>
-                        <td class="text-right font-mono {{ $qc > 0 ? 'qty-positive' : '' }}">{{ $qc !== 0 ? number_format($qc) : '' }}</td>
-                        <td class="text-right font-mono {{ $rskQc > 0 ? 'rsk-positive' : '' }}">{{ $rskQc !== 0 ? number_format($rskQc) : '' }}</td>
-                        <td class="text-right font-mono {{ $gdJadi > 0 ? 'qty-positive' : '' }}">{{ $gdJadi !== 0 ? number_format($gdJadi) : '' }}</td>
+                        @if($isUncast)
+                            <td class="cor-uncast">COR</td>
+                        @else
+                            <td class="text-right font-mono {{ $corGood > 0 ? 'qty-positive' : '' }}">{{ $corGood !== 0 ? number_format($corGood) : '' }}</td>
+                        @endif
+                        <td class="text-right font-mono">{{ $isUncast ? '' : ($corReject !== 0 ? number_format($corReject) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $netto > 0 ? 'qty-positive' : '' }}">{{ $isUncast ? '' : ($netto !== 0 ? number_format($netto) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $rskNetto > 0 ? 'rsk-positive' : '' }}">{{ $isUncast ? '' : ($rskNetto !== 0 ? number_format($rskNetto) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $od > 0 ? 'qty-positive' : '' }}">{{ $isUncast ? '' : ($od !== 0 ? number_format($od) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $rskOd > 0 ? 'rsk-positive' : '' }}">{{ $isUncast ? '' : ($rskOd !== 0 ? number_format($rskOd) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $cnc > 0 ? 'qty-positive' : '' }}">{{ $isUncast ? '' : ($cnc !== 0 ? number_format($cnc) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $rskCnc > 0 ? 'rsk-positive' : '' }}">{{ $isUncast ? '' : ($rskCnc !== 0 ? number_format($rskCnc) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $bor > 0 ? 'qty-positive' : '' }}">{{ $isUncast ? '' : ($bor !== 0 ? number_format($bor) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $rskBor > 0 ? 'rsk-positive' : '' }}">{{ $isUncast ? '' : ($rskBor !== 0 ? number_format($rskBor) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $qc > 0 ? 'qty-positive' : '' }}">{{ $isUncast ? '' : ($qc !== 0 ? number_format($qc) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $rskQc > 0 ? 'rsk-positive' : '' }}">{{ $isUncast ? '' : ($rskQc !== 0 ? number_format($rskQc) : '') }}</td>
+                        <td class="text-right font-mono {{ !$isUncast && $gdJadi > 0 ? 'qty-positive' : '' }}">{{ $isUncast ? '' : ($gdJadi !== 0 ? number_format($gdJadi) : '') }}</td>
                         <td class="text-center">{{ $row['status_label'] }}</td>
                     </tr>
                 @endforeach
