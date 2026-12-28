@@ -21,3 +21,8 @@ Artisan::command('inspire', function () {
     ->hourly()
     ->name('fitting-auto-nihil-defects')
     ->withoutOverlapping();
+
+\Illuminate\Support\Facades\Schedule::command('kanban:sync-lost-wax-kitirs')
+    ->everyTenMinutes()
+    ->name('lost-wax-pfktr-reconciliation')
+    ->withoutOverlapping();

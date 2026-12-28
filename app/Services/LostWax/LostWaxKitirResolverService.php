@@ -2,6 +2,7 @@
 
 namespace App\Services\LostWax;
 
+use App\Jobs\SyncLostWaxKitirToMasterDataJob;
 use App\Models\FittingItem;
 use App\Models\LostWaxCastingResult;
 use App\Models\LostWaxKitir;
@@ -140,7 +141,7 @@ class LostWaxKitirResolverService
 
         $targetDate = $issueDate ?? Carbon::today()->format('Y-m-d');
 
-        return LostWaxTravelerNumberGenerator::executeWithRetry(function (string $travelerNumber) use ($castingResult, $productionCode, $user) {
+        $kitir = LostWaxTravelerNumberGenerator::executeWithRetry(function (string $travelerNumber) use ($castingResult, $productionCode, $user) {
             return DB::transaction(function () use ($castingResult, $productionCode, $user, $travelerNumber) {
                 // Lock parent casting result
                 $header = LostWaxCastingResult::where('id', $castingResult->id)
@@ -169,7 +170,7 @@ class LostWaxKitirResolverService
                     throw new InvalidArgumentException("Kelompok Kode Produksi [{$productionCode}] tidak ditemukan pada Heat [{$header->heat_number}].");
                 }
 
-                // 3. Create Kitir record permanently
+                // 3. Create Kitir record permanently (transactional outbox status = PENDING)
                 return LostWaxKitir::create([
                     'lost_wax_casting_result_id' => $header->id,
                     'traveler_number' => $travelerNumber,
@@ -181,9 +182,27 @@ class LostWaxKitirResolverService
                     'print_count' => 0,
                     'issued_at' => Carbon::now(),
                     'issued_by' => $user->id,
+                    'masterdata_sync_status' => LostWaxKitir::SYNC_STATUS_PENDING,
                 ]);
             });
         }, $targetDate);
+
+        $shouldDispatch = $kitir->wasRecentlyCreated;
+        if (! $shouldDispatch && $kitir->masterdata_sync_status !== LostWaxKitir::SYNC_STATUS_SYNCED) {
+            // Avoid flooding the queue when print() is clicked repeatedly while an initial PENDING job is still recent
+            $isFreshPending = $kitir->masterdata_sync_status === LostWaxKitir::SYNC_STATUS_PENDING
+                && $kitir->masterdata_last_attempt_at === null
+                && $kitir->updated_at
+                && $kitir->updated_at->greaterThan(Carbon::now()->subSeconds(60));
+
+            $shouldDispatch = ! $isFreshPending;
+        }
+
+        if ($shouldDispatch) {
+            SyncLostWaxKitirToMasterDataJob::dispatch($kitir->id)->afterCommit();
+        }
+
+        return $kitir;
     }
 
     /**

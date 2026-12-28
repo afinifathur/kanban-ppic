@@ -82,4 +82,11 @@ return [
     'scanner_emails' => [
         'spvlapisan@peroniks.com',
     ],
+
+    'masterdata_sync' => [
+        // Fail-closed: if LOST_WAX_MASTERDATA_CUTOFF is not configured, scheduled reconciliation
+        // will not process any rows unless --include-historical is passed explicitly.
+        // Value is interpreted in config('app.timezone') (Asia/Jakarta), matching lost_wax_kitirs.issued_at.
+        'reconciliation_cutoff' => env('LOST_WAX_MASTERDATA_CUTOFF', null),
+    ],
 ];

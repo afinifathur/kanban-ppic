@@ -34,6 +34,23 @@ class LostWaxCastingResult extends Model
         'total_pcs' => 'integer',
     ];
 
+    protected static function booted(): void
+    {
+        static::updated(function (LostWaxCastingResult $result): void {
+            if ($result->wasChanged(['heat_number', 'cast_date']) && strtoupper((string) $result->status) !== 'CANCELLED') {
+                $kitirIds = $result->kitirs()->pluck('id');
+                if ($kitirIds->isNotEmpty()) {
+                    LostWaxKitir::whereIn('id', $kitirIds)
+                        ->update(['masterdata_sync_status' => LostWaxKitir::SYNC_STATUS_PENDING]);
+
+                    foreach ($kitirIds as $kitirId) {
+                        \App\Jobs\SyncLostWaxKitirToMasterDataJob::dispatch((int) $kitirId)->afterCommit();
+                    }
+                }
+            }
+        });
+    }
+
     /**
      * Detail rows (active Traveler Cards associated with this casting result).
      */

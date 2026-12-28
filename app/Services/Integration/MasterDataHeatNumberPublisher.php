@@ -5,6 +5,9 @@ namespace App\Services\Integration;
 use App\Helpers\FormatHelper;
 use App\Models\FittingItem;
 use App\Models\FittingTransfer;
+use App\Models\LostWaxCastingResult;
+use App\Models\LostWaxCastingResultTree;
+use App\Models\LostWaxKitir;
 use App\Models\SandCastingCastingResult;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -228,6 +231,287 @@ class MasterDataHeatNumberPublisher
         }
 
         return $this->publishPayloads([$payload]);
+    }
+
+    /**
+     * Publish a single LostWaxKitir (PFKTR) by ID to Master Data KPI.
+     *
+     * @throws Throwable
+     */
+    public function publishLostWaxKitirById(int $kitirId): array
+    {
+        $kitir = LostWaxKitir::with([
+            'castingResult.activeTrees.tree.allocations.printOrderLine.productionPlan',
+            'castingResult.activeTrees.tree.printOrderLine.productionPlan',
+            'activeFittingItem',
+        ])->find($kitirId);
+
+        if (! $kitir) {
+            Log::warning('[SyncLostWaxKitir:NOT_FOUND] LostWaxKitir not found for ID: '.$kitirId);
+
+            return [
+                'success' => false,
+                'synced_count' => 0,
+                'skipped_count' => 0,
+                'deferred' => false,
+                'errors' => ["LostWaxKitir ID {$kitirId} not found"],
+                'payloads' => [],
+            ];
+        }
+
+        return $this->publishLostWaxKitir($kitir);
+    }
+
+    /**
+     * Publish a single LostWaxKitir (PFKTR) to Master Data KPI with DEFERRED/SYNCED/FAILED tracking.
+     *
+     * @throws Throwable
+     */
+    public function publishLostWaxKitir(LostWaxKitir $kitir): array
+    {
+        $attemptStartedAt = now();
+        $built = $this->buildPayloadFromLostWaxKitir($kitir);
+
+        if ($built['deferred_reason'] !== null) {
+            DB::transaction(function () use ($kitir, $built, $attemptStartedAt): void {
+                $fresh = LostWaxKitir::where('id', $kitir->id)->lockForUpdate()->first();
+                if (! $fresh) {
+                    return;
+                }
+
+                // Never overwrite SYNCED achieved by a newer/concurrent job
+                if (
+                    $fresh->masterdata_sync_status === LostWaxKitir::SYNC_STATUS_SYNCED
+                    && $fresh->masterdata_synced_at
+                    && $fresh->masterdata_synced_at->greaterThanOrEqualTo($attemptStartedAt)
+                ) {
+                    return;
+                }
+
+                LostWaxKitir::where('id', $kitir->id)->update([
+                    'masterdata_sync_status' => LostWaxKitir::SYNC_STATUS_DEFERRED,
+                    'masterdata_last_attempt_at' => $attemptStartedAt,
+                    'masterdata_sync_attempts' => DB::raw('COALESCE(masterdata_sync_attempts, 0) + 1'),
+                    'masterdata_sync_error' => $built['deferred_reason'],
+                ]);
+            });
+
+            $kitir->refresh();
+
+            Log::warning('[SyncLostWaxKitir:DEFERRED] Publication deferred due to incomplete data', [
+                'lost_wax_kitir_id' => $kitir->id,
+                'traveler_number' => $kitir->traveler_number,
+                'reason' => $built['deferred_reason'],
+            ]);
+
+            return [
+                'success' => true,
+                'synced_count' => 0,
+                'skipped_count' => 1,
+                'deferred' => true,
+                'errors' => [],
+                'payloads' => [],
+            ];
+        }
+
+        try {
+            $result = $this->publishPayloads([$built['payload']]);
+            $syncedAt = now();
+
+            DB::transaction(function () use ($kitir, $syncedAt): void {
+                LostWaxKitir::where('id', $kitir->id)->lockForUpdate()->first();
+
+                LostWaxKitir::where('id', $kitir->id)->update([
+                    'masterdata_sync_status' => LostWaxKitir::SYNC_STATUS_SYNCED,
+                    'masterdata_synced_at' => $syncedAt,
+                    'masterdata_last_attempt_at' => $syncedAt,
+                    'masterdata_sync_attempts' => DB::raw('COALESCE(masterdata_sync_attempts, 0) + 1'),
+                    'masterdata_sync_error' => null,
+                ]);
+            });
+
+            $kitir->refresh();
+            $result['deferred'] = false;
+
+            return $result;
+        } catch (Throwable $e) {
+            $failedAt = now();
+
+            DB::transaction(function () use ($kitir, $e, $failedAt): void {
+                $fresh = LostWaxKitir::where('id', $kitir->id)->lockForUpdate()->first();
+                if (! $fresh) {
+                    return;
+                }
+
+                // Protect SYNCED status achieved by another concurrent/newer job from being overwritten
+                if ($fresh->masterdata_sync_status === LostWaxKitir::SYNC_STATUS_SYNCED) {
+                    LostWaxKitir::where('id', $kitir->id)->update([
+                        'masterdata_last_attempt_at' => $failedAt,
+                        'masterdata_sync_attempts' => DB::raw('COALESCE(masterdata_sync_attempts, 0) + 1'),
+                    ]);
+
+                    return;
+                }
+
+                LostWaxKitir::where('id', $kitir->id)->update([
+                    'masterdata_sync_status' => LostWaxKitir::SYNC_STATUS_FAILED,
+                    'masterdata_last_attempt_at' => $failedAt,
+                    'masterdata_sync_attempts' => DB::raw('COALESCE(masterdata_sync_attempts, 0) + 1'),
+                    'masterdata_sync_error' => mb_substr($e->getMessage(), 0, 1000),
+                ]);
+            });
+
+            $kitir->refresh();
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Build md_heat_numbers payload from LostWaxKitir + LostWaxCastingResult.
+     *
+     * @return array{payload: array<string, mixed>|null, deferred_reason: string|null}
+     */
+    public function buildPayloadFromLostWaxKitir(LostWaxKitir $kitir): array
+    {
+        $kitir->loadMissing([
+            'castingResult.activeTrees.tree.allocations.printOrderLine.productionPlan',
+            'castingResult.activeTrees.tree.printOrderLine.productionPlan',
+            'activeFittingItem',
+        ]);
+
+        $travelerNumber = strtoupper(trim((string) ($kitir->traveler_number ?? '')));
+        if ($travelerNumber === '' || ! str_starts_with($travelerNumber, 'PFKTR') || mb_strlen($travelerNumber) > 60) {
+            return [
+                'payload' => null,
+                'deferred_reason' => 'traveler_number PFKTR tidak valid atau kosong',
+            ];
+        }
+
+        $header = $kitir->castingResult;
+        if (! $header) {
+            return [
+                'payload' => null,
+                'deferred_reason' => 'LostWaxCastingResult tidak ditemukan',
+            ];
+        }
+
+        $rawHeatNumber = trim((string) ($header->heat_number ?? ''));
+        if ($rawHeatNumber === '') {
+            return [
+                'payload' => null,
+                'deferred_reason' => 'heat_number belum tersedia pada hasil cor Lost Wax',
+            ];
+        }
+        $heatNumber = mb_substr($rawHeatNumber, 0, 50);
+
+        $targetCode = trim((string) $kitir->production_code);
+        $matchingTrees = $header->activeTrees->filter(
+            fn (LostWaxCastingResultTree $t) => trim((string) $t->production_code) === $targetCode
+        );
+
+        $itemName = $this->normalizeText($kitir->getRawOriginal('item_name') ?? $kitir->item_name);
+        if ($itemName === null && $matchingTrees->isNotEmpty()) {
+            $names = FormatHelper::deduplicateList($matchingTrees->pluck('item_name'));
+            if (! empty($names)) {
+                $itemName = implode(', ', $names);
+            }
+        }
+        if ($itemName === null) {
+            return [
+                'payload' => null,
+                'deferred_reason' => 'item_name belum tersedia pada kitir Lost Wax',
+            ];
+        }
+        $itemName = $this->truncateDescriptive($itemName, 200);
+
+        $customer = $this->normalizeText($kitir->getRawOriginal('customer') ?? $kitir->customer);
+        if ($customer === null && $matchingTrees->isNotEmpty()) {
+            $customers = FormatHelper::deduplicateList($matchingTrees->pluck('customer'));
+            if (! empty($customers)) {
+                $customer = implode(', ', $customers);
+            }
+        }
+        $customer = $customer !== null ? $this->truncateDescriptive($customer, 50) : null;
+
+        $kodeProduksi = null;
+        if ($targetCode !== '' && $targetCode !== '-') {
+            $codes = FormatHelper::deduplicateList(explode(',', $targetCode));
+            if (count($codes) === 1) {
+                $kodeProduksi = mb_substr($codes[0], 0, 50);
+            } elseif (count($codes) > 1) {
+                $joined = implode(', ', $codes);
+                if (mb_strlen($joined) <= 50) {
+                    $kodeProduksi = $joined;
+                } else {
+                    $suffix = ' (+'.(count($codes) - 1).' SPK)';
+                    $maxPrimary = max(1, 50 - mb_strlen($suffix));
+                    $kodeProduksi = rtrim(mb_substr($codes[0], 0, $maxPrimary)).$suffix;
+                }
+            }
+        }
+
+        // Resolve optional item_code & size from linked tree -> allocations/printOrderLine -> productionPlan
+        $uniqueItemCodes = [];
+        $uniqueSizes = [];
+        foreach ($matchingTrees as $resTree) {
+            $plans = collect();
+            $treeModel = $resTree->tree;
+            if ($treeModel) {
+                if ($treeModel->allocations->isNotEmpty()) {
+                    foreach ($treeModel->allocations as $alloc) {
+                        if ($alloc->printOrderLine?->productionPlan) {
+                            $plans->push($alloc->printOrderLine->productionPlan);
+                        }
+                    }
+                } elseif ($treeModel->printOrderLine?->productionPlan) {
+                    $plans->push($treeModel->printOrderLine->productionPlan);
+                }
+            }
+
+            foreach ($plans as $plan) {
+                $c = $this->normalizeItemCode($plan->item_code);
+                if ($c !== null) {
+                    $uniqueItemCodes[strtolower($c)] = $c;
+                }
+                $s = $this->normalizeText($plan->size);
+                if ($s !== null) {
+                    $uniqueSizes[strtolower($s)] = $s;
+                }
+            }
+        }
+        $itemCode = (count($uniqueItemCodes) === 1 && mb_strlen(array_values($uniqueItemCodes)[0]) <= 50)
+            ? array_values($uniqueItemCodes)[0]
+            : null;
+        $size = (count($uniqueSizes) === 1 && mb_strlen(array_values($uniqueSizes)[0]) <= 20)
+            ? array_values($uniqueSizes)[0]
+            : null;
+
+        $heatDate = $header->cast_date ? Carbon::parse($header->cast_date)->format('Y-m-d') : null;
+        $status = strtoupper(trim((string) $header->status)) === 'CANCELLED' ? 'inactive' : 'active';
+
+        // Preserve Fitting operational line if already transferred
+        $activeFitting = $kitir->activeFittingItem;
+        $line = ($activeFitting && $activeFitting->line_number !== null && $activeFitting->line_number !== '')
+            ? 'LINE '.trim((string) $activeFitting->line_number)
+            : null;
+
+        return [
+            'payload' => [
+                'traveler_number' => $travelerNumber,
+                'heat_number' => $heatNumber,
+                'item_code' => $itemCode,
+                'kode_produksi' => $kodeProduksi,
+                'heat_date' => $heatDate,
+                'item_name' => $itemName,
+                'size' => $size,
+                'customer' => $customer,
+                'line' => $line,
+                'cor_qty' => (int) $kitir->quantity_pcs,
+                'status' => $status,
+            ],
+            'deferred_reason' => null,
+        ];
     }
 
     /**

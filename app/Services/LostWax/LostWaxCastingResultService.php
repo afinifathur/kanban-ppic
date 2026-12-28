@@ -2,6 +2,7 @@
 
 namespace App\Services\LostWax;
 
+use App\Jobs\SyncLostWaxKitirToMasterDataJob;
 use App\Models\LostWaxCastingResult;
 use App\Models\LostWaxCastingResultCorrection;
 use App\Models\LostWaxCastingResultLegacyMapping;
@@ -501,6 +502,17 @@ class LostWaxCastingResultService
                     $tree->update([
                         'current_stage' => 'siap_cor',
                     ]);
+                }
+            }
+
+            // 6. Mark only this header's issued Kitirs as PENDING so MasterDataKPI sets them inactive
+            $headerKitirs = \App\Models\LostWaxKitir::where('lost_wax_casting_result_id', $header->id)->get(['id']);
+            if ($headerKitirs->isNotEmpty()) {
+                \App\Models\LostWaxKitir::where('lost_wax_casting_result_id', $header->id)
+                    ->update(['masterdata_sync_status' => \App\Models\LostWaxKitir::SYNC_STATUS_PENDING]);
+
+                foreach ($headerKitirs as $k) {
+                    SyncLostWaxKitirToMasterDataJob::dispatch($k->id)->afterCommit();
                 }
             }
 
@@ -1087,7 +1099,10 @@ class LostWaxCastingResultService
             'customer' => \App\Helpers\FormatHelper::formatDeduplicatedList($activeTrees->pluck('customer')) ?: $kitir->customer,
             'item_name' => \App\Helpers\FormatHelper::formatDeduplicatedList($activeTrees->pluck('item_name')) ?: $kitir->item_name,
             'needs_reprint' => ((int) $kitir->print_count > 0) ? true : (bool) $kitir->needs_reprint,
+            'masterdata_sync_status' => LostWaxKitir::SYNC_STATUS_PENDING,
         ]);
+
+        SyncLostWaxKitirToMasterDataJob::dispatch($kitir->id)->afterCommit();
     }
 
     /**

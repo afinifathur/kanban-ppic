@@ -9,6 +9,11 @@ class LostWaxKitir extends Model
 {
     use HasFactory;
 
+    public const SYNC_STATUS_PENDING = 'PENDING';
+    public const SYNC_STATUS_SYNCED = 'SYNCED';
+    public const SYNC_STATUS_FAILED = 'FAILED';
+    public const SYNC_STATUS_DEFERRED = 'DEFERRED';
+
     protected $fillable = [
         'lost_wax_casting_result_id',
         'traveler_number',
@@ -24,6 +29,11 @@ class LostWaxKitir extends Model
         'issued_by',
         'last_printed_by',
         'notes',
+        'masterdata_sync_status',
+        'masterdata_synced_at',
+        'masterdata_last_attempt_at',
+        'masterdata_sync_attempts',
+        'masterdata_sync_error',
     ];
 
     protected $casts = [
@@ -33,6 +43,9 @@ class LostWaxKitir extends Model
         'needs_reprint' => 'boolean',
         'issued_at' => 'datetime',
         'printed_at' => 'datetime',
+        'masterdata_synced_at' => 'datetime',
+        'masterdata_last_attempt_at' => 'datetime',
+        'masterdata_sync_attempts' => 'integer',
     ];
 
     /**
