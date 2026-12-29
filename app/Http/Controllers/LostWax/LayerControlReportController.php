@@ -41,8 +41,8 @@ class LayerControlReportController extends Controller
         $recentReports = LostWaxLayerControlReport::with('confirmer')
             ->orderByDesc('confirmed_at')
             ->orderByDesc('id')
-            ->limit(15)
-            ->get();
+            ->paginate(15)
+            ->withQueryString();
 
         return view('lost-wax.layer-control-reports.index', [
             'racks' => $racks,
@@ -92,8 +92,8 @@ class LayerControlReportController extends Controller
         $recentReports = LostWaxLayerControlReport::with('confirmer')
             ->orderByDesc('confirmed_at')
             ->orderByDesc('id')
-            ->limit(15)
-            ->get();
+            ->paginate(15)
+            ->withPath(route('lost-wax.layer-control-reports.index'));
 
         return view('lost-wax.layer-control-reports.index', [
             'racks' => $racks,

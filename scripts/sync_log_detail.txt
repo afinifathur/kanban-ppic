@@ -4048,3 +4048,60 @@ mysqldump: [Warning] Using a password on the command line interface can be insec
 [2026-12-24 17:32:55] [SUCCESS]    SINKRONISASI SELESAI - DATA TERBARU!
 [2026-12-24 17:32:55] [INFO] ============================================
 [2026-12-24 17:32:55] [INFO] 
+[2026-12-28 17:00:02] [INFO] ============================================
+[2026-12-28 17:00:02] [INFO]    PRODUCTION TO LOCAL DB SYNC (KANBAN PPIC) 
+[2026-12-28 17:00:02] [INFO] ============================================
+[2026-12-28 17:00:02] [INFO] 
+[2026-12-28 17:00:02] [INFO] >>> SINKRONISASI DATABASE: kanban_ppic -> kanban-ppic
+[2026-12-28 17:00:02] [INFO] Mengekspor kanban_ppic dari container kanban-ppic-db di server...
+mysqldump: [Warning] Using a password on the command line interface can be insecure.
+[2026-12-28 17:00:03] [INFO] Mendownload prod_kanban_ppic_20261228_170002.sql...
+[2026-12-28 17:00:08] [INFO] Menginput data ke MySQL Lokal (Laragon) database kanban-ppic...
+[2026-12-28 17:00:08] [INFO] Menjalankan import menggunakan CMD redirection...
+[2026-12-28 17:00:28] [SUCCESS] Sinkronisasi kanban_ppic SELESAI!
+[2026-12-28 17:00:28] [INFO] Membersihkan file temporary di server...
+[2026-12-28 17:00:29] [INFO] 
+[2026-12-28 17:00:29] [INFO] Membersihkan backup lama di lokal ( > 7 hari)...
+[2026-12-28 17:00:29] [INFO] 
+[2026-12-28 17:00:29] [INFO] ============================================
+[2026-12-28 17:00:29] [SUCCESS]    SINKRONISASI SELESAI - DATA TERBARU!
+[2026-12-28 17:00:29] [INFO] ============================================
+[2026-12-28 17:00:29] [INFO] 
+[2026-12-29 16:22:53] [INFO] ============================================
+[2026-12-29 16:22:53] [INFO]    PRODUCTION TO LOCAL DB SYNC (KANBAN PPIC) 
+[2026-12-29 16:22:53] [INFO] ============================================
+[2026-12-29 16:22:53] [INFO] 
+[2026-12-29 16:22:53] [INFO] >>> SINKRONISASI DATABASE: kanban_ppic -> kanban-ppic
+[2026-12-29 16:22:53] [INFO] Mengekspor kanban_ppic dari container kanban-ppic-db di server...
+mysqldump: [Warning] Using a password on the command line interface can be insecure.
+[2026-12-29 16:22:54] [INFO] Mendownload prod_kanban_ppic_20261229_162253.sql...
+[2026-12-29 16:23:00] [INFO] Menginput data ke MySQL Lokal (Laragon) database kanban-ppic...
+[2026-12-29 16:23:00] [INFO] Menjalankan import menggunakan CMD redirection...
+[2026-12-29 16:23:26] [SUCCESS] Sinkronisasi kanban_ppic SELESAI!
+[2026-12-29 16:23:26] [INFO] Membersihkan file temporary di server...
+[2026-12-29 16:23:26] [INFO] 
+[2026-12-29 16:23:26] [INFO] Membersihkan backup lama di lokal ( > 7 hari)...
+[2026-12-29 16:23:26] [INFO] 
+[2026-12-29 16:23:26] [INFO] ============================================
+[2026-12-29 16:23:26] [SUCCESS]    SINKRONISASI SELESAI - DATA TERBARU!
+[2026-12-29 16:23:26] [INFO] ============================================
+[2026-12-29 16:23:26] [INFO] 
+[2026-12-29 17:00:01] [INFO] ============================================
+[2026-12-29 17:00:01] [INFO]    PRODUCTION TO LOCAL DB SYNC (KANBAN PPIC) 
+[2026-12-29 17:00:01] [INFO] ============================================
+[2026-12-29 17:00:01] [INFO] 
+[2026-12-29 17:00:01] [INFO] >>> SINKRONISASI DATABASE: kanban_ppic -> kanban-ppic
+[2026-12-29 17:00:01] [INFO] Mengekspor kanban_ppic dari container kanban-ppic-db di server...
+mysqldump: [Warning] Using a password on the command line interface can be insecure.
+[2026-12-29 17:00:03] [INFO] Mendownload prod_kanban_ppic_20261229_170001.sql...
+[2026-12-29 17:00:08] [INFO] Menginput data ke MySQL Lokal (Laragon) database kanban-ppic...
+[2026-12-29 17:00:08] [INFO] Menjalankan import menggunakan CMD redirection...
+[2026-12-29 17:00:45] [SUCCESS] Sinkronisasi kanban_ppic SELESAI!
+[2026-12-29 17:00:45] [INFO] Membersihkan file temporary di server...
+[2026-12-29 17:00:46] [INFO] 
+[2026-12-29 17:00:46] [INFO] Membersihkan backup lama di lokal ( > 7 hari)...
+[2026-12-29 17:00:46] [INFO] 
+[2026-12-29 17:00:46] [INFO] ============================================
+[2026-12-29 17:00:46] [SUCCESS]    SINKRONISASI SELESAI - DATA TERBARU!
+[2026-12-29 17:00:46] [INFO] ============================================
+[2026-12-29 17:00:46] [INFO] 

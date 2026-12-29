@@ -25,8 +25,21 @@ class PlanController extends Controller
 
         if ($planGroupId !== null || $date) {
             // Detail View for a specific planning group
-            $sort = $request->query('sort');
-            $direction = $request->query('direction', 'asc');
+            $allowedSorts = [
+                'code',
+                'po_number',
+                'item_name',
+                'production_domain',
+                'qty_planned',
+                'actual_execution',
+                'hasil_cor',
+                'remaining_target',
+                'status',
+                'line_number',
+            ];
+            $rawSort = (string) $request->query('sort', '');
+            $sort = in_array($rawSort, $allowedSorts, true) ? $rawSort : null;
+            $direction = strtolower((string) $request->query('direction', 'asc')) === 'desc' ? 'desc' : 'asc';
             $planGroup = null;
 
             if ($planGroupId !== null) {
@@ -131,7 +144,23 @@ class PlanController extends Controller
             }
 
             if ($sort) {
-                if ($sort === 'hasil_cor' || $sort === 'actual_execution') {
+                if ($sort === 'po_number') {
+                    $plans = $plans->sort(function ($a, $b) use ($direction) {
+                        $poA = trim((string) ($a->po_number ?? ''));
+                        $poB = trim((string) ($b->po_number ?? ''));
+                        $emptyA = ($poA === '' || $poA === '-');
+                        $emptyB = ($poB === '' || $poB === '-');
+                        if ($emptyA !== $emptyB) {
+                            return $emptyA ? 1 : -1;
+                        }
+                        $cmp = strnatcasecmp($poA, $poB);
+                        if ($cmp !== 0) {
+                            return $direction === 'desc' ? -$cmp : $cmp;
+                        }
+
+                        return $a->id <=> $b->id;
+                    })->values();
+                } elseif ($sort === 'hasil_cor' || $sort === 'actual_execution') {
                     $plans = $direction === 'desc'
                         ? $plans->sortByDesc('actual_execution')->values()
                         : $plans->sortBy('actual_execution')->values();

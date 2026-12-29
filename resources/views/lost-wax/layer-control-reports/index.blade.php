@@ -419,6 +419,16 @@
                         </tbody>
                     </table>
                 </div>
+                @if(method_exists($recentReports, 'hasPages') && $recentReports->hasPages())
+                    <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div class="text-xs text-slate-600">
+                            Menampilkan <span class="font-semibold text-slate-900">{{ number_format($recentReports->firstItem()) }}–{{ number_format($recentReports->lastItem()) }}</span> dari <span class="font-semibold text-slate-900">{{ number_format($recentReports->total()) }}</span> report
+                        </div>
+                        <div class="overflow-x-auto">
+                            {{ $recentReports->links() }}
+                        </div>
+                    </div>
+                @endif
             </div>
         @endif
     </div>

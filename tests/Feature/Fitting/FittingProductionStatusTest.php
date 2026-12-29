@@ -727,4 +727,161 @@ class FittingProductionStatusTest extends TestCase
         $this->actingAs($this->spvNettoPf)->get(route('fitting.production-status.index'))->assertForbidden();
         $this->actingAs($this->spvNettoPf)->get(route('fitting.production-status.export'))->assertForbidden();
     }
+
+    /**
+     * Regression E414: Single-allocation PFKTRs that also have a FittingItemAllocation snapshot
+     * must NOT be processed twice in calculatePlanStatusRow() or getPlanDetails().
+     * Two legitimate PFKTRs with identical quantity (8 + 8) must sum to 16 PCS.
+     */
+    public function test_12_single_allocation_with_allocation_snapshot_not_double_counted_e414_case(): void
+    {
+        $plan = $this->createProductionPlan([
+            'code' => 'E414',
+            'customer' => 'E01',
+            'item_code' => '4.801290FFBSP.4144.A0080',
+            'item_name' => 'SS316 ELBOW 90 F/F ISO4144 BSP 3"',
+            'po_quantity' => 10,
+            'qty_planned' => 16,
+        ]);
+
+        $item1 = $this->createTransferWithSingleItem($plan, 8, 1, FittingItem::STAGE_KIMIA, '2026-12-22');
+        $item1->update(['traveler_number' => 'PFKTR-20261221-0076', 'heat_number' => 'P421122607']);
+        FittingItemAllocation::create([
+            'fitting_item_id' => $item1->id,
+            'production_plan_id' => $plan->id,
+            'production_code' => $plan->code,
+            'item_code' => $plan->item_code,
+            'item_name' => $plan->item_name,
+            'customer' => $plan->customer,
+            'line_number' => 1,
+            'allocated_qty_transferred' => 8,
+            'unit_weight_kg' => 0.45,
+            'allocated_weight_kg' => 3.60,
+        ]);
+
+        $item2 = $this->createTransferWithSingleItem($plan, 8, 1, FittingItem::STAGE_KIMIA, '2026-12-22');
+        $item2->update(['traveler_number' => 'PFKTR-20261221-0079', 'heat_number' => 'P421122608']);
+        FittingItemAllocation::create([
+            'fitting_item_id' => $item2->id,
+            'production_plan_id' => $plan->id,
+            'production_code' => $plan->code,
+            'item_code' => $plan->item_code,
+            'item_name' => $plan->item_name,
+            'customer' => $plan->customer,
+            'line_number' => 1,
+            'allocated_qty_transferred' => 8,
+            'unit_weight_kg' => 0.45,
+            'allocated_weight_kg' => 3.60,
+        ]);
+
+        $service = app(FittingProductionStatusService::class);
+        $data = $service->getProductionStatusData(['tab' => 'active', 'search' => 'e414', 'date_basis' => 'transfer'], $this->ppicFitting);
+        $row = collect($data['rows']->items())->firstWhere('production_plan_id', $plan->id);
+
+        $this->assertNotNull($row);
+        $this->assertSame(16, $row['kitir_transfer']);
+        $this->assertSame(16, $row['wip_kimia']);
+        $this->assertSame(2, $row['pfktr_count']);
+        $this->assertSame(['PFKTR-20261221-0076', 'PFKTR-20261221-0079'], $row['pfktr_numbers']);
+
+        // Drilldown details must return 2 unique items (no duplicates)
+        $details = $service->getPlanDetails($plan->id, $this->ppicFitting);
+        $this->assertNotNull($details);
+        $this->assertSame(16, $details['plan']['kitir_transfer']);
+        $this->assertCount(2, $details['items']);
+        $this->assertSame(
+            ['PFKTR-20261221-0076', 'PFKTR-20261221-0079'],
+            collect($details['items'])->pluck('traveler_number')->all()
+        );
+    }
+
+    /**
+     * Ensure non-doubling across all WIP stages, defects, GD Jadi, Sisa PO, KITIR badge,
+     * and ensure non-ACTIVE items are excluded even with FittingItemAllocation snapshots.
+     */
+    public function test_13_non_active_items_excluded_and_all_stages_defects_not_doubled(): void
+    {
+        $plan = $this->createProductionPlan([
+            'code' => 'E414-ALL-STAGES',
+            'po_quantity' => 50,
+            'qty_planned' => 50,
+        ]);
+
+        // 1. Active single-allocation at QC_PF with 2 confirmed defects at netto_pf (10 transferred -> 8 wip_qc)
+        $itemActive = $this->createTransferWithSingleItem($plan, 10, 1, FittingItem::STAGE_QC_PF, '2026-12-22');
+        FittingItemAllocation::create([
+            'fitting_item_id' => $itemActive->id,
+            'production_plan_id' => $plan->id,
+            'production_code' => $plan->code,
+            'item_code' => $plan->item_code,
+            'item_name' => $plan->item_name,
+            'customer' => $plan->customer,
+            'line_number' => 1,
+            'allocated_qty_transferred' => 10,
+            'unit_weight_kg' => 0.45,
+            'allocated_weight_kg' => 4.50,
+        ]);
+        FittingStageExecution::create([
+            'fitting_item_id' => $itemActive->id,
+            'stage' => FittingItem::STAGE_NETTO_PF,
+            'checkpoint_code' => FittingStageExecution::CHECKPOINT_NETTO,
+            'input_qty' => 10,
+            'defect_qty' => 2,
+            'good_qty' => 8,
+            'status' => FittingStageExecution::STATUS_CONFIRMED,
+            'operator_id' => $this->spvNettoPf->id,
+            'executed_at' => Carbon::now(),
+        ]);
+
+        // 2. Completed single-allocation at COMPLETED (15 transferred -> 15 gd)
+        $itemDone = $this->createTransferWithSingleItem($plan, 15, 1, FittingItem::STAGE_COMPLETED, '2026-12-22');
+        FittingItemAllocation::create([
+            'fitting_item_id' => $itemDone->id,
+            'production_plan_id' => $plan->id,
+            'production_code' => $plan->code,
+            'item_code' => $plan->item_code,
+            'item_name' => $plan->item_name,
+            'customer' => $plan->customer,
+            'line_number' => 1,
+            'allocated_qty_transferred' => 15,
+            'unit_weight_kg' => 0.45,
+            'allocated_weight_kg' => 6.75,
+        ]);
+
+        // 3. Non-ACTIVE (CANCELLED) item with allocation snapshot -> must be completely excluded
+        $itemCancelled = $this->createTransferWithSingleItem($plan, 20, 1, FittingItem::STAGE_NETTO_PF, '2026-12-22');
+        $itemCancelled->update(['status' => FittingItem::STATUS_CANCELLED]);
+        FittingItemAllocation::create([
+            'fitting_item_id' => $itemCancelled->id,
+            'production_plan_id' => $plan->id,
+            'production_code' => $plan->code,
+            'item_code' => $plan->item_code,
+            'item_name' => $plan->item_name,
+            'customer' => $plan->customer,
+            'line_number' => 1,
+            'allocated_qty_transferred' => 20,
+            'unit_weight_kg' => 0.45,
+            'allocated_weight_kg' => 9.00,
+        ]);
+
+        $service = app(FittingProductionStatusService::class);
+        $data = $service->getProductionStatusData(['tab' => 'active', 'search' => 'E414-ALL-STAGES'], $this->ppicFitting);
+        $row = collect($data['rows']->items())->firstWhere('production_plan_id', $plan->id);
+
+        $this->assertNotNull($row);
+        $this->assertSame(25, $row['kitir_transfer']); // 10 + 15 (cancelled 20 excluded, no doubling)
+        $this->assertSame(8, $row['wip_qc']);
+        $this->assertSame(15, $row['gd']);
+        $this->assertSame(2, $row['r_netto']);
+        $this->assertSame(2, $row['total_defect_tercatat']);
+        $this->assertSame(2, $row['total_defect_qc']);
+        $this->assertSame(23, $row['available_good']); // 25 - 2
+        $this->assertSame(35, $row['remaining_po']); // 50 - 15
+        $this->assertSame(27, $row['shortage']); // 50 - 23
+        $this->assertSame('KITIR', $row['kitir_badge']);
+        $this->assertSame(15, $data['summary']['total_selesai_gd']);
+
+        $details = $service->getPlanDetails($plan->id, $this->ppicFitting);
+        $this->assertCount(2, $details['items']);
+    }
 }

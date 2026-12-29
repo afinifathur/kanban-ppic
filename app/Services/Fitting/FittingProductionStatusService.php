@@ -314,12 +314,14 @@ class FittingProductionStatusService
         $totalGd = 0;
         $pfktrNumbers = [];
         $travelerCompletedMap = [];
+        $processedItemIds = [];
 
         // 1. Process Single-Allocation PFKTRs
         foreach ($singleItems as $item) {
             if ($item->status !== FittingItem::STATUS_ACTIVE) {
                 continue;
             }
+            $processedItemIds[(int) $item->id] = true;
             $pfktrNumbers[] = $item->traveler_number;
             $itemQtyTransferred = (int) $item->qty_transferred;
             $totalTransferred += $itemQtyTransferred;
@@ -366,7 +368,12 @@ class FittingProductionStatusService
             /** @var FittingItemAllocation $currentPlanAlloc */
             $currentPlanAlloc = $itemAllocs->first();
             $parentItem = $currentPlanAlloc->fittingItem;
-            if (! $parentItem || $parentItem->status !== FittingItem::STATUS_ACTIVE) {
+            if (
+                ! $parentItem
+                || $parentItem->status !== FittingItem::STATUS_ACTIVE
+                || ! $parentItem->is_multi_allocation
+                || isset($processedItemIds[(int) $parentItem->id])
+            ) {
                 continue;
             }
 
@@ -884,16 +891,28 @@ class FittingProductionStatusService
         $rowSummary = $this->calculatePlanStatusRow($plan, 1);
 
         $travelers = [];
+        $processedDetailIds = [];
 
         // Single travelers
         foreach ($plan->fittingItems->where('is_multi_allocation', false) as $item) {
+            if ($item->status !== FittingItem::STATUS_ACTIVE) {
+                continue;
+            }
+            $processedDetailIds[(int) $item->id] = true;
             $travelers[] = $this->formatTravelerDetail($item, null);
         }
 
         // Multi-allocation travelers
         foreach ($plan->fittingItemAllocations as $alloc) {
-            if ($alloc->fittingItem && $alloc->fittingItem->status === FittingItem::STATUS_ACTIVE) {
-                $travelers[] = $this->formatTravelerDetail($alloc->fittingItem, $alloc);
+            $parentItem = $alloc->fittingItem;
+            if (
+                $parentItem
+                && $parentItem->status === FittingItem::STATUS_ACTIVE
+                && $parentItem->is_multi_allocation
+                && ! isset($processedDetailIds[(int) $parentItem->id])
+            ) {
+                $processedDetailIds[(int) $parentItem->id] = true;
+                $travelers[] = $this->formatTravelerDetail($parentItem, $alloc);
             }
         }
 

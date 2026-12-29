@@ -174,7 +174,7 @@
                         @endif
                         <th class="border border-gray-200 px-3 py-2 text-center w-10">No</th>
                         <th class="border border-gray-200 px-3 py-2 text-left">{!! sortLink('code', 'Code') !!}</th>
-                        <th class="border border-gray-200 px-3 py-2 text-left">{!! sortLink('customer', 'Customer') !!}</th>
+                        <th class="border border-gray-200 px-3 py-2 text-left">{!! sortLink('po_number', 'P.O Number') !!}</th>
                         <th class="border border-gray-200 px-3 py-2 text-left">{!! sortLink('item_name', 'Item Name') !!}</th>
                         <th class="border border-gray-200 px-3 py-2 text-center">{!! sortLink('production_domain', 'Domain', 'center') !!}</th>
                         <th class="border border-gray-200 px-3 py-2 text-center">{!! sortLink('qty_planned', 'Planned', 'center') !!}</th>
@@ -240,8 +240,8 @@
                             <td class="border border-gray-200 px-3 py-2 font-mono text-xs text-center font-bold">
                                 {{ $plan->code }}</td>
                             <td class="border border-gray-200 px-3 py-2">
-                                <div class="uppercase font-semibold text-slate-700">{{ $plan->customer ?: '-' }}</div>
-                                <div class="text-[11px] text-gray-500 font-mono mt-0.5">{{ $plan->po_number }}</div>
+                                <div class="font-mono font-semibold text-slate-800">{{ $plan->po_number ?: '-' }}</div>
+                                <div class="text-[11px] uppercase text-gray-500 mt-0.5">{{ $plan->customer ?: '-' }}</div>
                             </td>
                             <td class="border border-gray-200 px-3 py-2">
                                 <div class="font-bold text-gray-800">{{ $plan->item_name }}</div>
