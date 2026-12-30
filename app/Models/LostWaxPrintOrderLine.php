@@ -11,6 +11,7 @@ class LostWaxPrintOrderLine extends Model
         'production_plan_id',
         'qty_ordered',
         'isi_per_tanjek',
+        'perkiraan_rak',
         'code',
         'customer',
         'item_name',

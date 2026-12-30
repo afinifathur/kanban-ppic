@@ -383,6 +383,7 @@ class PrintOrderController extends Controller
             'items.*.production_plan_id' => 'required|integer|exists:production_plans,id',
             'items.*.qty_ordered' => 'required|integer|min:1',
             'items.*.isi_per_tanjek' => 'nullable|integer|min:1',
+            'items.*.perkiraan_rak' => 'nullable|string|max:50',
         ]);
 
         foreach ($request->items as $itemData) {
@@ -418,6 +419,7 @@ class PrintOrderController extends Controller
                     'isi_per_tanjek' => (isset($itemData['isi_per_tanjek']) && $itemData['isi_per_tanjek'] !== '')
                         ? (int) $itemData['isi_per_tanjek']
                         : null,
+                    'perkiraan_rak' => $this->normalizePerkiraanRak($itemData['perkiraan_rak'] ?? null),
                     'code' => $plan->code,
                     'customer' => $plan->customer,
                     'item_name' => $plan->item_name,
@@ -495,6 +497,7 @@ class PrintOrderController extends Controller
             'items.*.id' => 'required|exists:lost_wax_print_order_lines,id',
             'items.*.qty_ordered' => 'required|integer|min:1',
             'items.*.isi_per_tanjek' => 'nullable|integer|min:1',
+            'items.*.perkiraan_rak' => 'nullable|string|max:50',
         ]);
 
         DB::transaction(function () use ($request, $printOrder) {
@@ -512,6 +515,9 @@ class PrintOrderController extends Controller
                     $updateData['isi_per_tanjek'] = ($itemData['isi_per_tanjek'] !== null && $itemData['isi_per_tanjek'] !== '')
                         ? (int) $itemData['isi_per_tanjek']
                         : null;
+                }
+                if (array_key_exists('perkiraan_rak', $itemData)) {
+                    $updateData['perkiraan_rak'] = $this->normalizePerkiraanRak($itemData['perkiraan_rak']);
                 }
                 $line->update($updateData);
             }
@@ -584,6 +590,129 @@ class PrintOrderController extends Controller
     }
 
     /**
+     * Render the Rangkai work document grouped by Perkiraan Rak.
+     * Includes ALL lines on the Print Order (does NOT filter by qty_outstanding).
+     */
+    public function printRangkai(\App\Models\LostWaxPrintOrder $printOrder)
+    {
+        $this->authorizePrintOrder($printOrder);
+        $printOrder->load(['creator', 'lines.productionPlan']);
+
+        $allLines = $printOrder->lines;
+        if ($allLines->isEmpty()) {
+            return redirect()->route('lost-wax.print-orders.show', $printOrder)
+                ->with('error', 'Dokumen Perintah Cetak tidak memiliki item.');
+        }
+
+        $groupedByRak = [];
+        $unassignedKey = '__BELUM_DITENTUKAN__';
+
+        foreach ($allLines as $line) {
+            $rak = $this->normalizePerkiraanRak($line->perkiraan_rak);
+            $groupKey = $rak !== null ? $rak : $unassignedKey;
+            $groupedByRak[$groupKey][] = $line;
+        }
+
+        $filledKeys = array_values(array_filter(array_keys($groupedByRak), fn (string $k) => $k !== $unassignedKey));
+        usort($filledKeys, fn (string $a, string $b) => strnatcasecmp($a, $b));
+
+        $orderedKeys = $filledKeys;
+        if (isset($groupedByRak[$unassignedKey])) {
+            $orderedKeys[] = $unassignedKey;
+        }
+
+        $rackGroups = [];
+        $grandTotalQty = 0;
+        $grandTotalEstimasi = 0.0;
+        $grandValidEstimasi = 0;
+        $grandMissingEstimasi = 0;
+
+        foreach ($orderedKeys as $key) {
+            $groupLines = $groupedByRak[$key];
+            $groupQty = 0;
+            $groupEstimasi = 0.0;
+            $groupValidEstimasi = 0;
+            $groupMissingEstimasi = 0;
+            $rows = [];
+
+            foreach ($groupLines as $line) {
+                $plan = $line->productionPlan;
+                $kodeProduksi = $plan?->code ?: ($line->code ?: '-');
+                $qtyOrdered = max(0, (int) ($line->qty_ordered ?? 0));
+                $rawWeight = $plan?->weight;
+                $hasWeight = $rawWeight !== null && $rawWeight !== '';
+                $unitWeight = $hasWeight ? (float) $rawWeight : null;
+                $weightValid = $hasWeight && $unitWeight > 0;
+
+                $isiPerTanjek = ($line->isi_per_tanjek !== null && (int) $line->isi_per_tanjek > 0)
+                    ? (int) $line->isi_per_tanjek
+                    : null;
+                $estimasiRaw = ($isiPerTanjek !== null && $qtyOrdered > 0)
+                    ? ($qtyOrdered / $isiPerTanjek)
+                    : null;
+                $estimasiDisplay = $estimasiRaw !== null
+                    ? number_format($estimasiRaw, 2, ',', '.')
+                    : '-';
+
+                $groupQty += $qtyOrdered;
+                if ($estimasiRaw !== null) {
+                    $groupEstimasi += $estimasiRaw;
+                    $groupValidEstimasi++;
+                } else {
+                    $groupMissingEstimasi++;
+                }
+
+                $hasRecordedOutcome = $line->qty_actual_good !== null
+                    || ($line->qty_executed_good !== null && (int) $line->qty_executed_good > 0)
+                    || ($line->qty_executed_defect !== null && (int) $line->qty_executed_defect > 0);
+                $hasilGood = $hasRecordedOutcome
+                    ? (int) ($line->qty_executed_good ?? ($line->qty_actual_good ?? 0))
+                    : null;
+
+                $rows[] = [
+                    'line' => $line,
+                    'kode_produksi' => $kodeProduksi,
+                    'qty_ordered' => $qtyOrdered,
+                    'hasil_good' => $hasilGood,
+                    'hasil_good_display' => $hasilGood !== null ? number_format($hasilGood) : '-',
+                    'unit_weight' => $unitWeight,
+                    'weight_valid' => $weightValid,
+                    'isi_per_tanjek' => $isiPerTanjek,
+                    'estimasi_rangkai_display' => $estimasiDisplay,
+                ];
+            }
+
+            $grandTotalQty += $groupQty;
+            $grandTotalEstimasi += $groupEstimasi;
+            $grandValidEstimasi += $groupValidEstimasi;
+            $grandMissingEstimasi += $groupMissingEstimasi;
+
+            $rackGroups[] = [
+                'is_unassigned' => $key === $unassignedKey,
+                'label' => $key === $unassignedKey ? 'BELUM DITENTUKAN' : 'RAK '.$key,
+                'rak_value' => $key === $unassignedKey ? null : $key,
+                'rows' => $rows,
+                'subtotal_qty' => $groupQty,
+                'subtotal_estimasi_display' => $groupValidEstimasi === 0
+                    ? '-'
+                    : number_format($groupEstimasi, 2, ',', '.').($groupMissingEstimasi > 0 ? '*' : ''),
+            ];
+        }
+
+        $grandTotalEstimasiDisplay = $grandValidEstimasi === 0
+            ? '-'
+            : number_format($grandTotalEstimasi, 2, ',', '.').($grandMissingEstimasi > 0 ? '*' : '');
+
+        return view('lost-wax.print-orders.print-rangkai', compact(
+            'printOrder',
+            'rackGroups',
+            'grandTotalQty',
+            'grandTotalEstimasiDisplay',
+            'grandMissingEstimasi'
+        ));
+    }
+
+    /**
      * Remove the specified print order from storage.
      */
     public function destroy(\App\Models\LostWaxPrintOrder $printOrder)
@@ -615,6 +744,7 @@ class PrintOrderController extends Controller
             'production_plan_id' => 'required|integer|exists:production_plans,id',
             'qty_ordered' => 'required|integer|min:1',
             'isi_per_tanjek' => 'nullable|integer|min:1',
+            'perkiraan_rak' => 'nullable|string|max:50',
         ]);
 
         $scope = auth()->user()->product_scope;
@@ -649,6 +779,7 @@ class PrintOrderController extends Controller
                 'production_plan_id' => $plan->id,
                 'qty_ordered' => $request->qty_ordered,
                 'isi_per_tanjek' => $request->filled('isi_per_tanjek') ? (int) $request->isi_per_tanjek : null,
+                'perkiraan_rak' => $this->normalizePerkiraanRak($request->input('perkiraan_rak')),
                 'code' => $plan->code,
                 'customer' => $plan->customer,
                 'item_name' => $plan->item_name,
@@ -866,6 +997,16 @@ class PrintOrderController extends Controller
                 abort(403, 'Unauthorized.');
             }
         }
+    }
+
+    protected function normalizePerkiraanRak(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $trimmed = trim((string) $value);
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 
     protected function normalizeSelectedPlanIds($planIds): array

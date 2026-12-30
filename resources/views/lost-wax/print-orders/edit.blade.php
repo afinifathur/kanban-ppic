@@ -116,6 +116,7 @@
                                 <th class="border border-slate-200 p-3 text-center w-40">Qty Perintah Cetak</th>
                                 <th class="border border-slate-200 p-3 text-center w-36">Isi per Tanjek</th>
                                 <th class="border border-slate-200 p-3 text-center w-32">Estimasi Rangkai</th>
+                                <th class="border border-slate-200 p-3 text-center w-36">Perkiraan Rak</th>
                                 <th class="border border-slate-200 p-3 text-center w-16">Aksi</th>
                             </tr>
                         </thead>
@@ -182,6 +183,15 @@
                                                 : '-';
                                         @endphp
                                         <span class="estimasi-rangkai-display">{{ $initEstimasi }}</span>
+                                    </td>
+                                    <td class="border border-slate-200 p-3 text-center">
+                                        <input type="text" name="items[{{ $index }}][perkiraan_rak]"
+                                            value="{{ old("items.{$index}.perkiraan_rak", $line->perkiraan_rak) }}"
+                                            maxlength="50" placeholder="Mis: 1, 1-1, A"
+                                            class="w-full min-w-[100px] bg-white border border-slate-300 rounded px-2.5 py-1.5 text-sm text-center font-semibold text-slate-800 focus:outline-none focus:border-amber-500">
+                                        @error("items.{$index}.perkiraan_rak")
+                                            <p class="text-red-500 text-[10px] mt-1">{{ $message }}</p>
+                                        @enderror
                                     </td>
                                     <td class="border border-slate-200 p-3 text-center">
                                         <button type="button"
@@ -323,6 +333,14 @@
                                     class="w-32 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-center font-bold text-slate-800 focus:outline-none focus:border-indigo-500">
                                 <span class="text-xs text-slate-500">pcs</span>
                             </div>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-4">
+                            <label for="modalPerkiraanRakInput" class="text-xs font-bold text-slate-700 whitespace-nowrap">
+                                Perkiraan Rak:
+                            </label>
+                            <input type="text" name="perkiraan_rak" id="modalPerkiraanRakInput" maxlength="50" placeholder="Mis: 1, 1-1, A"
+                                class="w-40 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-center font-semibold text-slate-800 focus:outline-none focus:border-indigo-500">
                         </div>
                     </div>
 

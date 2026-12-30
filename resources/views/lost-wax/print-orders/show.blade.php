@@ -222,7 +222,11 @@
                     <!-- COMPLETED ACTIONS: Read-only -->
                     <a href="{{ route('lost-wax.print-orders.print', $printOrder) }}" target="_blank"
                         class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-5 rounded-lg text-sm shadow flex items-center gap-2 transition-all">
-                        <i class="fas fa-print"></i> Cetak Dokumen
+                        <i class="fas fa-print"></i> Print Dokumen Cetak
+                    </a>
+                    <a href="{{ route('lost-wax.print-orders.print-rangkai', $printOrder) }}" target="_blank"
+                        class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-lg text-sm shadow flex items-center gap-2 transition-all">
+                        <i class="fas fa-sitemap"></i> Print Dokumen Rangkai
                     </a>
 
                     <div class="text-xs text-slate-500 flex items-center gap-1.5 font-medium bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
@@ -233,7 +237,11 @@
                     <!-- DRAFT ACTIONS -->
                     <a href="{{ route('lost-wax.print-orders.print', $printOrder) }}" target="_blank"
                         class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-5 rounded-lg text-sm shadow flex items-center gap-2 transition-all">
-                        <i class="fas fa-print"></i> Cetak Draft
+                        <i class="fas fa-print"></i> Print Dokumen Cetak
+                    </a>
+                    <a href="{{ route('lost-wax.print-orders.print-rangkai', $printOrder) }}" target="_blank"
+                        class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-lg text-sm shadow flex items-center gap-2 transition-all">
+                        <i class="fas fa-sitemap"></i> Print Dokumen Rangkai
                     </a>
 
                     <a href="{{ route('lost-wax.print-orders.edit', $printOrder) }}" 
@@ -264,7 +272,11 @@
                     <!-- ISSUED / PARTIALLY_COMPLETED ACTIONS -->
                     <a href="{{ route('lost-wax.print-orders.print', $printOrder) }}" target="_blank"
                         class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-5 rounded-lg text-sm shadow flex items-center gap-2 transition-all">
-                        <i class="fas fa-print"></i> Cetak Dokumen
+                        <i class="fas fa-print"></i> Print Dokumen Cetak
+                    </a>
+                    <a href="{{ route('lost-wax.print-orders.print-rangkai', $printOrder) }}" target="_blank"
+                        class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-5 rounded-lg text-sm shadow flex items-center gap-2 transition-all">
+                        <i class="fas fa-sitemap"></i> Print Dokumen Rangkai
                     </a>
 
                     @if($printOrder->status === 'ISSUED' && ! $printOrder->hasRecordedOutcomes())
@@ -318,6 +330,7 @@
                             <th class="border border-slate-700 py-2.5 px-3 text-left w-28">Kode Produksi</th>
                             <th class="border border-slate-700 py-2.5 px-3 text-left">Nama Produk</th>
                             <th class="border border-slate-700 py-2.5 px-3 text-left w-28">Customer</th>
+                            <th class="border border-slate-700 py-2.5 px-3 text-center w-28">Perkiraan Rak</th>
                             <th class="border border-slate-700 py-2.5 px-3 text-right w-24">Qty Perintah</th>
                             <th class="border border-slate-700 py-2.5 px-3 text-right w-20">Good</th>
                             <th class="border border-slate-700 py-2.5 px-3 text-right w-20">Defect</th>
@@ -353,6 +366,15 @@
                                     </div>
                                 </td>
                                 <td class="border border-slate-200 py-2.5 px-3 text-slate-700 font-medium truncate max-w-[120px]" title="{{ $line->customer }}">{{ $line->customer ?: '-' }}</td>
+                                <td class="border border-slate-200 py-2.5 px-3 text-center">
+                                    @if($line->perkiraan_rak !== null && trim((string) $line->perkiraan_rak) !== '')
+                                        <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono font-bold text-[10px]">
+                                            RAK {{ trim((string) $line->perkiraan_rak) }}
+                                        </span>
+                                    @else
+                                        <span class="text-[10px] text-slate-400 italic">BELUM DITENTUKAN</span>
+                                    @endif
+                                </td>
                                 <td class="border border-slate-200 py-2.5 px-3 text-right font-bold text-slate-800">{{ number_format($line->qty_ordered) }} pcs</td>
                                 <td class="border border-slate-200 py-2.5 px-3 text-right font-black text-emerald-600">{{ number_format($good) }} pcs</td>
                                 <td class="border border-slate-200 py-2.5 px-3 text-right font-bold text-rose-600">{{ number_format($defect) }} pcs</td>
@@ -365,7 +387,7 @@
                     </tbody>
                     <tfoot class="bg-slate-50 font-bold text-slate-800">
                         <tr>
-                            <td colspan="4" class="border border-slate-200 py-2.5 px-3 text-right uppercase text-[10px] tracking-wider text-slate-500">Total Keseluruhan</td>
+                            <td colspan="5" class="border border-slate-200 py-2.5 px-3 text-right uppercase text-[10px] tracking-wider text-slate-500">Total Keseluruhan</td>
                             <td class="border border-slate-200 py-2.5 px-3 text-right font-black text-slate-900">{{ number_format($totalOrdered) }} pcs</td>
                             <td class="border border-slate-200 py-2.5 px-3 text-right font-black text-emerald-600">{{ number_format($totalGood) }} pcs</td>
                             <td class="border border-slate-200 py-2.5 px-3 text-right font-black text-rose-600">{{ number_format($totalDefect) }} pcs</td>

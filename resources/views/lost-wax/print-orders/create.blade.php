@@ -116,6 +116,7 @@
                                 <th class="border border-slate-200 p-3 text-center w-40">Qty Perintah Cetak</th>
                                 <th class="border border-slate-200 p-3 text-center w-36">Isi per Tanjek</th>
                                 <th class="border border-slate-200 p-3 text-center w-32">Estimasi Rangkai</th>
+                                <th class="border border-slate-200 p-3 text-center w-36">Perkiraan Rak</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -172,6 +173,15 @@
                                     </td>
                                     <td class="border border-slate-200 p-3 text-center font-mono font-bold text-slate-700">
                                         <span class="estimasi-rangkai-display">-</span>
+                                    </td>
+                                    <td class="border border-slate-200 p-3 text-center">
+                                        <input type="text" name="items[{{ $index }}][perkiraan_rak]"
+                                            value="{{ old("items.{$index}.perkiraan_rak") }}"
+                                            maxlength="50" placeholder="Mis: 1, 1-1, A"
+                                            class="w-full min-w-[100px] bg-white border border-slate-300 rounded px-2.5 py-1.5 text-sm text-center font-semibold text-slate-800 focus:outline-none focus:border-amber-500">
+                                        @error("items.{$index}.perkiraan_rak")
+                                            <p class="text-red-500 text-[10px] mt-1">{{ $message }}</p>
+                                        @enderror
                                     </td>
                                 </tr>
                             @endforeach

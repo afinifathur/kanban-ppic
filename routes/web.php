@@ -128,6 +128,7 @@ Route::middleware(['auth'])->group(function () {
             Route::put('/print-orders/{printOrder}', [\App\Http\Controllers\LostWax\PrintOrderController::class, 'update'])->name('print-orders.update');
             Route::post('/print-orders/{printOrder}/status', [\App\Http\Controllers\LostWax\PrintOrderController::class, 'updateStatus'])->name('print-orders.update-status');
             Route::get('/print-orders/{printOrder}/print', [\App\Http\Controllers\LostWax\PrintOrderController::class, 'print'])->name('print-orders.print');
+        Route::get('/print-orders/{printOrder}/print-rangkai', [\App\Http\Controllers\LostWax\PrintOrderController::class, 'printRangkai'])->name('print-orders.print-rangkai');
             Route::delete('/print-orders/{printOrder}', [\App\Http\Controllers\LostWax\PrintOrderController::class, 'destroy'])->name('print-orders.destroy');
             Route::post('/print-orders/{printOrder}/lines', [\App\Http\Controllers\LostWax\PrintOrderController::class, 'storeLine'])->name('print-orders.lines.store');
             Route::delete('/print-orders/{printOrder}/lines/{line}', [\App\Http\Controllers\LostWax\PrintOrderController::class, 'destroyLine'])->name('print-orders.lines.destroy');

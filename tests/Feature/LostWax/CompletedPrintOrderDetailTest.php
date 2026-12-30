@@ -177,7 +177,8 @@ class CompletedPrintOrderDetailTest extends TestCase
         $this->assertStringNotContainsString('Catat Hasil', $content);
         $this->assertStringNotContainsString('Hapus Draft', $content);
         $this->assertStringNotContainsString('Edit Dokumen', $content);
-        $this->assertStringContainsString('Cetak Dokumen', $content);
+        $this->assertStringContainsString('Print Dokumen Cetak', $content);
+        $this->assertStringContainsString('Print Dokumen Rangkai', $content);
         $this->assertStringContainsString('Dokumen berstatus <strong>COMPLETED</strong>', $content);
     }
 
