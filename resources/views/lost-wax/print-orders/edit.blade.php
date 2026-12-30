@@ -316,6 +316,69 @@
                 </div>
             </div>
 
+            <!-- Panel Simulasi Berat Per Rak (Manual Refresh) -->
+            <div id="rack-simulation-panel" class="bg-white shadow-sm rounded-xl border border-slate-200 p-6 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                        <h3 class="text-slate-800 font-bold flex items-center gap-2">
+                            <i class="fas fa-balance-scale-right text-indigo-600"></i>
+                            SIMULASI BERAT PER RAK
+                        </h3>
+                        <p class="text-[11px] text-slate-500 mt-0.5">
+                            Estimasi PCS dan berat bruto per rak dari nilai form saat ini (manual refresh, tidak tersimpan ke database).
+                            &bull; <span id="rack-sim-timestamp" class="font-mono text-slate-600">Belum dihitung</span>
+                        </p>
+                    </div>
+                    <button type="button" id="btn-recalc-rack-sim"
+                        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-all">
+                        <i class="fas fa-calculator"></i>
+                        <span>HITUNG ULANG SIMULASI</span>
+                    </button>
+                </div>
+
+                <div id="rack-sim-stale-banner" class="hidden rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 flex items-center gap-2">
+                    <i class="fas fa-exclamation-triangle text-amber-600"></i>
+                    <span>Data berubah — klik Hitung Ulang Simulasi untuk memperbarui.</span>
+                </div>
+
+                <div id="rack-sim-problematic-banner" class="hidden rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800 flex items-center gap-2">
+                    <i class="fas fa-exclamation-circle text-rose-600"></i>
+                    <span id="rack-sim-problematic-text"></span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-600 uppercase">Total PCS Seluruh Rak</span>
+                        <span id="rack-sim-total-pcs" class="text-sm font-black font-mono text-slate-900">—</span>
+                    </div>
+                    <div class="rounded-lg border border-amber-200 bg-amber-50/50 px-4 py-2.5 flex items-center justify-between">
+                        <span class="text-xs font-bold text-amber-800 uppercase">Total Berat Bruto Seluruh Rak</span>
+                        <span id="rack-sim-total-bruto" class="text-sm font-black font-mono text-amber-800">—</span>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table id="rack-sim-table" class="w-full text-xs text-left border-collapse border border-slate-200">
+                        <thead class="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                            <tr>
+                                <th class="border border-slate-200 p-2.5">Nama Rak</th>
+                                <th class="border border-slate-200 p-2.5 text-center w-28">Alokasi</th>
+                                <th class="border border-slate-200 p-2.5 text-right w-32">Total PCS</th>
+                                <th class="border border-slate-200 p-2.5 text-right w-40">Total Bruto (KG)</th>
+                                <th class="border border-slate-200 p-2.5 text-center w-44">Status Estimasi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rack-sim-tbody">
+                            <tr>
+                                <td colspan="5" class="border border-slate-200 p-4 text-center text-slate-400 italic">
+                                    Klik tombol <strong>HITUNG ULANG SIMULASI</strong> untuk menampilkan estimasi per rak.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
             <!-- Submit action -->
             <div class="flex justify-end gap-3">
                 <a href="{{ route('lost-wax.print-orders.show', $printOrder) }}" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-6 rounded-lg text-sm transition-all">
@@ -861,6 +924,189 @@
 
             document.querySelectorAll('.split-panel-row').forEach(sr => {
                 refreshSplitPanel(sr.getAttribute('data-item-index'));
+            });
+
+            // Simulasi Berat Per Rak (Manual Refresh + Stale State)
+            const btnRecalcRackSim = document.getElementById('btn-recalc-rack-sim');
+            const rackSimStaleBanner = document.getElementById('rack-sim-stale-banner');
+            const rackSimProbBanner = document.getElementById('rack-sim-problematic-banner');
+            const rackSimProbText = document.getElementById('rack-sim-problematic-text');
+            const rackSimTotalPcsEl = document.getElementById('rack-sim-total-pcs');
+            const rackSimTotalBrutoEl = document.getElementById('rack-sim-total-bruto');
+            const rackSimTimestampEl = document.getElementById('rack-sim-timestamp');
+            const rackSimTbodyEl = document.getElementById('rack-sim-tbody');
+
+            let hasCalculatedSimulation = false;
+            let isSimulationStale = false;
+
+            function escapeSimHtml(str) {
+                return String(str)
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            }
+
+            function markSimulationStale() {
+                if (!hasCalculatedSimulation) return;
+                isSimulationStale = true;
+                if (rackSimStaleBanner) {
+                    rackSimStaleBanner.classList.remove('hidden');
+                }
+            }
+
+            function collectRackSimulationEntries() {
+                const entries = [];
+                document.querySelectorAll('tr.parent-item-row').forEach(function (parentRow) {
+                    const idx = parentRow.getAttribute('data-item-index');
+                    const qtyInput = parentRow.querySelector('.qty-input');
+                    const weight = qtyInput ? qtyInput.getAttribute('data-weight-per-piece') : '';
+                    const scope = qtyInput ? qtyInput.getAttribute('data-scope') : 'UNKNOWN';
+                    const splitMode = parentRow.querySelector('.split-mode-input')?.value || 'single';
+
+                    if (splitMode === 'split') {
+                        const splitRow = document.querySelector(`.split-panel-row[data-item-index="${idx}"]`);
+                        const childRows = splitRow ? splitRow.querySelectorAll('.split-child-row') : [];
+                        childRows.forEach(function (cr) {
+                            const childQtyRaw = parseInt(cr.querySelector('.child-qty-input')?.value || '0', 10);
+                            const childQty = (!isNaN(childQtyRaw) && childQtyRaw > 0) ? childQtyRaw : 0;
+                            const childRak = cr.querySelector('.child-rak-input')?.value || '';
+                            entries.push({
+                                rak: childRak,
+                                qty: childQty,
+                                weight: weight,
+                                scope: scope,
+                            });
+                        });
+                    } else {
+                        const parentQtyRaw = parseInt(qtyInput?.value || '0', 10);
+                        const parentQty = (!isNaN(parentQtyRaw) && parentQtyRaw > 0) ? parentQtyRaw : 0;
+                        const parentRak = parentRow.querySelector('.parent-rak-input')?.value || '';
+                        entries.push({
+                            rak: parentRak,
+                            qty: parentQty,
+                            weight: weight,
+                            scope: scope,
+                        });
+                    }
+                });
+
+                return entries;
+            }
+
+            function runRackSimulation() {
+                if (!calc || !rackSimTbodyEl) return;
+
+                const allEntries = collectRackSimulationEntries();
+                const groupsMap = {};
+
+                allEntries.forEach(function (entry) {
+                    const trimmed = String(entry.rak || '').trim();
+                    const rackName = trimmed !== '' ? trimmed : 'BELUM DITENTUKAN';
+                    if (!groupsMap[rackName]) {
+                        groupsMap[rackName] = [];
+                    }
+                    groupsMap[rackName].push({
+                        qty: entry.qty,
+                        weight: entry.weight,
+                        scope: entry.scope,
+                    });
+                });
+
+                const rackNames = Object.keys(groupsMap).sort(function (a, b) {
+                    if (a === 'BELUM DITENTUKAN') return 1;
+                    if (b === 'BELUM DITENTUKAN') return -1;
+                    return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+                });
+
+                const grandSummary = calc.computeSummary(allEntries);
+
+                if (rackSimTotalPcsEl) {
+                    rackSimTotalPcsEl.textContent = calc.formatQty(grandSummary.totalQty) + ' pcs';
+                }
+                if (rackSimTotalBrutoEl) {
+                    rackSimTotalBrutoEl.textContent = (grandSummary.itemCount > 0 && grandSummary.totalBruto > 0)
+                        ? calc.formatWeight(grandSummary.totalBruto) + ' kg'
+                        : (grandSummary.problematicItemCount > 0 ? 'Belum tersedia' : '0.00 kg');
+                }
+
+                if (rackSimProbBanner && rackSimProbText) {
+                    if (grandSummary.problematicItemCount > 0) {
+                        const reasons = [];
+                        if (grandSummary.unknownCount > 0) reasons.push(grandSummary.unknownCount + ' UNKNOWN');
+                        if (grandSummary.missingWeightCount > 0) reasons.push(grandSummary.missingWeightCount + ' BERAT TIDAK TERSEDIA');
+                        if (grandSummary.invalidWeightCount > 0) reasons.push(grandSummary.invalidWeightCount + ' BERAT TIDAK VALID');
+                        rackSimProbText.textContent = 'Terdapat ' + grandSummary.problematicItemCount + ' alokasi dengan estimasi bruto tidak lengkap (' + reasons.join(', ') + ').';
+                        rackSimProbBanner.classList.remove('hidden');
+                    } else {
+                        rackSimProbBanner.classList.add('hidden');
+                    }
+                }
+
+                if (rackNames.length === 0) {
+                    rackSimTbodyEl.innerHTML = '<tr><td colspan="5" class="border border-slate-200 p-4 text-center text-slate-400 italic">Tidak ada item alokasi pada Perintah Cetak ini.</td></tr>';
+                } else {
+                    rackSimTbodyEl.innerHTML = rackNames.map(function (rackName) {
+                        const groupItems = groupsMap[rackName];
+                        const rSummary = calc.computeSummary(groupItems);
+                        const hasProblem = rSummary.problematicItemCount > 0;
+                        const brutoDisplay = rSummary.totalBruto > 0
+                            ? calc.formatWeight(rSummary.totalBruto) + ' kg'
+                            : (hasProblem ? 'Belum tersedia' : '0.00 kg');
+
+                        const statusBadge = hasProblem
+                            ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[10px]">' + rSummary.problematicItemCount + ' item bermasalah</span>'
+                            : '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px]">Lengkap</span>';
+
+                        return '<tr class="hover:bg-slate-50/70">'
+                            + '<td class="border border-slate-200 p-2.5 font-bold text-slate-800">' + escapeSimHtml(rackName) + '</td>'
+                            + '<td class="border border-slate-200 p-2.5 text-center font-mono text-slate-600">' + rSummary.itemCount + '</td>'
+                            + '<td class="border border-slate-200 p-2.5 text-right font-mono font-bold text-slate-900">' + calc.formatQty(rSummary.totalQty) + ' pcs</td>'
+                            + '<td class="border border-slate-200 p-2.5 text-right font-mono font-bold text-amber-700">' + brutoDisplay + '</td>'
+                            + '<td class="border border-slate-200 p-2.5 text-center">' + statusBadge + '</td>'
+                            + '</tr>';
+                    }).join('');
+                }
+
+                hasCalculatedSimulation = true;
+                isSimulationStale = false;
+                if (rackSimStaleBanner) {
+                    rackSimStaleBanner.classList.add('hidden');
+                }
+                if (rackSimTimestampEl) {
+                    const now = new Date();
+                    const hh = String(now.getHours()).padStart(2, '0');
+                    const mm = String(now.getMinutes()).padStart(2, '0');
+                    const ss = String(now.getSeconds()).padStart(2, '0');
+                    rackSimTimestampEl.textContent = 'Terakhir dihitung: ' + hh + ':' + mm + ':' + ss;
+                }
+            }
+
+            if (btnRecalcRackSim) {
+                btnRecalcRackSim.addEventListener('click', runRackSimulation);
+            }
+
+            document.addEventListener('input', function (e) {
+                if (
+                    e.target.classList.contains('qty-input') ||
+                    e.target.classList.contains('parent-rak-input') ||
+                    e.target.classList.contains('child-qty-input') ||
+                    e.target.classList.contains('child-rak-input')
+                ) {
+                    markSimulationStale();
+                }
+            });
+
+            document.addEventListener('click', function (e) {
+                if (
+                    e.target.closest('.btn-split-rack') ||
+                    e.target.closest('.btn-cancel-split') ||
+                    e.target.closest('.btn-add-rack-child') ||
+                    e.target.closest('.btn-remove-rack-child')
+                ) {
+                    markSimulationStale();
+                }
             });
         });
     </script>
