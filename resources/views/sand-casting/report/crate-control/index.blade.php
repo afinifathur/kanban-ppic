@@ -66,10 +66,12 @@
                                 @endif
                             </td>
                             <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1.5">
+                                @if($canMutate)
                                 <a href="{{ route('sand-casting.report.pengendalian-peti.setup', $grp['id']) }}"
-                                   class="inline-flex items-center px-2.5 py-1.5 rounded-lg {{ $canMutate ? 'bg-amber-500 hover:bg-amber-600 text-white' : 'bg-slate-100 text-slate-700' }} text-xs font-bold">
+                                   class="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">
                                     <i class="fas fa-boxes mr-1"></i>Pengaturan Peti
                                 </a>
+                                @endif
                                 <a href="{{ route('sand-casting.report.pengendalian-peti.report', $grp['id']) }}"
                                    class="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">
                                     <i class="fas fa-file-alt mr-1"></i>Lihat Laporan

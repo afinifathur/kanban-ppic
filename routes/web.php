@@ -408,7 +408,7 @@ Route::middleware(['auth'])->group(function () {
 
         // Crate Control Report Routes (Sand Casting V1)
         Route::prefix('report/pengendalian-peti')->name('report.pengendalian-peti.')->group(function () {
-            Route::middleware(['permission:access_planning|access_execution|access_production_visibility|access_auditor_visibility'])->group(function () {
+            Route::middleware(['permission:access_planning|access_execution|access_production_visibility|access_auditor_visibility|access_crate_control_report_view'])->group(function () {
                 Route::get('/', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'index'])->name('index');
                 Route::get('/{planGroup}/setup', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'setup'])->name('setup');
                 Route::get('/{planGroup}/report', [\App\Http\Controllers\SandCasting\CrateControlReportController::class, 'report'])->name('report');

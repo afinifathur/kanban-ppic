@@ -126,11 +126,24 @@
                                     $plan = $line->productionPlan;
                                     // Sisa excluding current line quantity (so we add it back to show the sisa available before this line was made)
                                     $sisa = $plan ? ($plan->qty_remaining_scheduled + $line->qty_ordered) : 0;
+                                    $oldRackAllocs = old("items.{$index}.rack_allocations");
+                                    $existingAllocs = $line->rackAllocations ?? collect();
+                                    $oldSplitMode = old("items.{$index}.split_mode");
+                                    $isSplit = $oldSplitMode !== null
+                                        ? $oldSplitMode === 'split'
+                                        : ($oldRackAllocs !== null ? count($oldRackAllocs) > 0 : $existingAllocs->isNotEmpty());
+                                    $childRowsData = $oldRackAllocs !== null
+                                        ? array_values($oldRackAllocs)
+                                        : ($existingAllocs->isNotEmpty()
+                                            ? $existingAllocs->map(fn ($a) => ['perkiraan_rak' => $a->perkiraan_rak, 'qty_allocated' => $a->qty_allocated])->all()
+                                            : []);
+                                    $hasHistory = $line->hasExecutionHistory();
                                 @endphp
-                                <tr class="hover:bg-slate-50/50 transition-colors">
+                                <tr class="hover:bg-slate-50/50 transition-colors parent-item-row" data-item-index="{{ $index }}">
                                     <td class="border border-slate-200 p-3 text-center text-slate-400">
                                         {{ $index + 1 }}
                                         <input type="hidden" name="items[{{ $index }}][id]" value="{{ $line->id }}">
+                                        <input type="hidden" name="items[{{ $index }}][split_mode]" class="split-mode-input" value="{{ $isSplit ? 'split' : 'single' }}">
                                     </td>
                                     <td class="border border-slate-200 p-3 font-mono text-xs font-bold text-slate-700">
                                         {{ $line->code }}
@@ -188,7 +201,19 @@
                                         <input type="text" name="items[{{ $index }}][perkiraan_rak]"
                                             value="{{ old("items.{$index}.perkiraan_rak", $line->perkiraan_rak) }}"
                                             maxlength="50" placeholder="Mis: 1, 1-1, A"
-                                            class="w-full min-w-[100px] bg-white border border-slate-300 rounded px-2.5 py-1.5 text-sm text-center font-semibold text-slate-800 focus:outline-none focus:border-amber-500">
+                                            class="parent-rak-input w-full min-w-[100px] bg-white border border-slate-300 rounded px-2.5 py-1.5 text-sm text-center font-semibold text-slate-800 focus:outline-none focus:border-amber-500 {{ $isSplit ? 'hidden' : '' }}">
+                                        @if(! $hasHistory)
+                                            <button type="button"
+                                                class="btn-split-rack mt-1.5 inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 {{ $isSplit ? 'hidden' : '' }}"
+                                                data-item-index="{{ $index }}">
+                                                <i class="fas fa-code-branch"></i> Pecah ke Beberapa Rak
+                                            </button>
+                                            <span class="split-active-badge text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-2 py-0.5 {{ $isSplit ? 'inline-block' : 'hidden' }}">
+                                                Dipecah ke Beberapa Rak
+                                            </span>
+                                        @else
+                                            <span class="block text-[10px] text-slate-400 italic mt-1">Terkunci (ada hasil cetak)</span>
+                                        @endif
                                         @error("items.{$index}.perkiraan_rak")
                                             <p class="text-red-500 text-[10px] mt-1">{{ $message }}</p>
                                         @enderror
@@ -202,6 +227,87 @@
                                             title="Hapus Item">
                                             <i class="fas fa-trash"></i>
                                         </button>
+                                    </td>
+                                </tr>
+                                <tr class="split-panel-row bg-indigo-50/40 {{ $isSplit ? '' : 'hidden' }}" data-item-index="{{ $index }}">
+                                    <td colspan="11" class="border border-slate-200 p-4">
+                                        <div class="bg-white border border-indigo-200 rounded-lg p-3 space-y-3">
+                                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                                                <div class="text-xs font-bold text-indigo-900">
+                                                    <i class="fas fa-sitemap mr-1.5 text-indigo-600"></i>
+                                                    Alokasi Rak untuk {{ $line->code }} (Qty Parent: <span class="split-parent-qty font-mono">{{ number_format((int) old("items.{$index}.qty_ordered", $line->qty_ordered)) }}</span> PCS)
+                                                </div>
+                                                @if(! $hasHistory)
+                                                    <div class="flex items-center gap-2">
+                                                        <button type="button" class="btn-add-rack-child px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold" data-item-index="{{ $index }}">
+                                                            <i class="fas fa-plus mr-1"></i> Tambah Rak
+                                                        </button>
+                                                        <button type="button" class="btn-cancel-split px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[11px] font-bold" data-item-index="{{ $index }}">
+                                                            Batalkan Pemecahan
+                                                        </button>
+                                                    </div>
+                                                @endif
+                                            </div>
+                                            <table class="w-full text-xs border-collapse border border-slate-200">
+                                                <thead class="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                                                    <tr>
+                                                        <th class="border border-slate-200 p-2 text-left">Perkiraan Rak</th>
+                                                        <th class="border border-slate-200 p-2 text-center w-36">Qty Alokasi (PCS)</th>
+                                                        <th class="border border-slate-200 p-2 text-center w-32">Isi per Tanjek</th>
+                                                        <th class="border border-slate-200 p-2 text-center w-32">Estimasi Rangkai</th>
+                                                        <th class="border border-slate-200 p-2 text-center w-20">Aksi</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody class="split-children-tbody">
+                                                    @foreach($childRowsData as $cIdx => $childRow)
+                                                        <tr class="split-child-row">
+                                                            <td class="border border-slate-200 p-2">
+                                                                <input type="text"
+                                                                    name="items[{{ $index }}][rack_allocations][{{ $cIdx }}][perkiraan_rak]"
+                                                                    value="{{ $childRow['perkiraan_rak'] ?? '' }}"
+                                                                    maxlength="50" placeholder="Mis: 1, 1-1, A"
+                                                                    {{ $hasHistory ? 'readonly' : '' }}
+                                                                    class="child-rak-input w-full bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-semibold text-slate-800">
+                                                            </td>
+                                                            <td class="border border-slate-200 p-2 text-center">
+                                                                <input type="number"
+                                                                    name="items[{{ $index }}][rack_allocations][{{ $cIdx }}][qty_allocated]"
+                                                                    value="{{ $childRow['qty_allocated'] ?? '' }}"
+                                                                    min="1" step="1" {{ $isSplit ? 'required' : '' }}
+                                                                    {{ $hasHistory ? 'readonly' : '' }}
+                                                                    class="child-qty-input w-full bg-white border border-slate-300 rounded px-2.5 py-1 text-xs text-center font-bold text-slate-800">
+                                                            </td>
+                                                            <td class="border border-slate-200 p-2 text-center font-mono text-slate-600 child-isi-readonly">
+                                                                {{ old("items.{$index}.isi_per_tanjek", $line->isi_per_tanjek) ?: '-' }}
+                                                            </td>
+                                                            <td class="border border-slate-200 p-2 text-center font-mono font-bold text-slate-800 child-est-display">
+                                                                @php
+                                                                    $cIsi = (int) old("items.{$index}.isi_per_tanjek", $line->isi_per_tanjek);
+                                                                    $cQty = (int) ($childRow['qty_allocated'] ?? 0);
+                                                                @endphp
+                                                                {{ ($cIsi > 0 && $cQty > 0) ? number_format($cQty / $cIsi, 2, ',', '.') : '-' }}
+                                                            </td>
+                                                            <td class="border border-slate-200 p-2 text-center">
+                                                                @if(! $hasHistory)
+                                                                    <button type="button" class="btn-remove-rack-child text-rose-600 hover:text-rose-800 font-bold text-xs px-2 py-1 rounded bg-rose-50 border border-rose-200">
+                                                                        <i class="fas fa-times"></i>
+                                                                    </button>
+                                                                @endif
+                                                            </td>
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                            <div class="split-diff-banner flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border text-xs font-bold">
+                                                <div>
+                                                    Total Alokasi: <span class="split-total-alloc font-mono">0</span> PCS
+                                                    &bull; Qty Parent: <span class="split-target-qty font-mono">0</span> PCS
+                                                </div>
+                                                <div>
+                                                    Selisih: <span class="split-diff-value font-mono">0</span> PCS
+                                                </div>
+                                            </div>
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach
@@ -590,6 +696,171 @@
                     submitAddItemBtn.classList.remove('opacity-50', 'cursor-not-allowed');
                     modalQtyInput.focus();
                 });
+            });
+
+            // Parent-Child Rack Allocation Split UI
+            function refreshSplitPanel(itemIndex) {
+                const parentRow = document.querySelector(`.parent-item-row[data-item-index="${itemIndex}"]`);
+                const splitRow = document.querySelector(`.split-panel-row[data-item-index="${itemIndex}"]`);
+                if (!parentRow || !splitRow) return;
+
+                const parentQty = parseInt(parentRow.querySelector('.qty-input')?.value || '0', 10) || 0;
+                const parentIsi = parseInt(parentRow.querySelector('.isi-tanjek-input')?.value || '0', 10) || 0;
+                const isSplit = parentRow.querySelector('.split-mode-input')?.value === 'split';
+
+                const parentQtyLabel = splitRow.querySelector('.split-parent-qty');
+                const targetQtyLabel = splitRow.querySelector('.split-target-qty');
+                if (parentQtyLabel) parentQtyLabel.textContent = parentQty.toLocaleString('en-US');
+                if (targetQtyLabel) targetQtyLabel.textContent = parentQty.toLocaleString('en-US');
+
+                const tbody = splitRow.querySelector('.split-children-tbody');
+                const childRows = tbody ? Array.from(tbody.querySelectorAll('.split-child-row')) : [];
+                let sumAlloc = 0;
+
+                childRows.forEach((cr, cIdx) => {
+                    const rakInput = cr.querySelector('.child-rak-input');
+                    const qtyInput = cr.querySelector('.child-qty-input');
+                    const isiCell = cr.querySelector('.child-isi-readonly');
+                    const estCell = cr.querySelector('.child-est-display');
+
+                    if (rakInput) rakInput.name = `items[${itemIndex}][rack_allocations][${cIdx}][perkiraan_rak]`;
+                    if (qtyInput) {
+                        qtyInput.name = `items[${itemIndex}][rack_allocations][${cIdx}][qty_allocated]`;
+                        qtyInput.required = isSplit;
+                    }
+
+                    const cQty = parseInt(qtyInput?.value || '0', 10) || 0;
+                    sumAlloc += cQty;
+
+                    if (isiCell) isiCell.textContent = parentIsi > 0 ? parentIsi : '-';
+                    if (estCell) {
+                        estCell.textContent = (parentIsi > 0 && cQty > 0)
+                            ? (cQty / parentIsi).toFixed(2).replace('.', ',')
+                            : '-';
+                    }
+                });
+
+                const diff = sumAlloc - parentQty;
+                const totalEl = splitRow.querySelector('.split-total-alloc');
+                const diffEl = splitRow.querySelector('.split-diff-value');
+                const banner = splitRow.querySelector('.split-diff-banner');
+
+                if (totalEl) totalEl.textContent = sumAlloc.toLocaleString('en-US');
+                if (diffEl) diffEl.textContent = (diff > 0 ? '+' : '') + diff.toLocaleString('en-US');
+                if (banner) {
+                    banner.classList.remove('bg-emerald-50', 'border-emerald-300', 'text-emerald-800', 'bg-rose-50', 'border-rose-300', 'text-rose-800');
+                    if (diff === 0 && sumAlloc > 0) {
+                        banner.classList.add('bg-emerald-50', 'border-emerald-300', 'text-emerald-800');
+                    } else {
+                        banner.classList.add('bg-rose-50', 'border-rose-300', 'text-rose-800');
+                    }
+                }
+            }
+
+            function appendChildRow(itemIndex, rakValue = '', qtyValue = '') {
+                const splitRow = document.querySelector(`.split-panel-row[data-item-index="${itemIndex}"]`);
+                const tbody = splitRow?.querySelector('.split-children-tbody');
+                if (!tbody) return;
+
+                const tr = document.createElement('tr');
+                tr.className = 'split-child-row';
+                tr.innerHTML = `
+                    <td class="border border-slate-200 p-2">
+                        <input type="text" maxlength="50" placeholder="Mis: 1, 1-1, A"
+                            class="child-rak-input w-full bg-white border border-slate-300 rounded px-2.5 py-1 text-xs font-semibold text-slate-800">
+                    </td>
+                    <td class="border border-slate-200 p-2 text-center">
+                        <input type="number" min="1" step="1"
+                            class="child-qty-input w-full bg-white border border-slate-300 rounded px-2.5 py-1 text-xs text-center font-bold text-slate-800">
+                    </td>
+                    <td class="border border-slate-200 p-2 text-center font-mono text-slate-600 child-isi-readonly">-</td>
+                    <td class="border border-slate-200 p-2 text-center font-mono font-bold text-slate-800 child-est-display">-</td>
+                    <td class="border border-slate-200 p-2 text-center">
+                        <button type="button" class="btn-remove-rack-child text-rose-600 hover:text-rose-800 font-bold text-xs px-2 py-1 rounded bg-rose-50 border border-rose-200">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </td>
+                `;
+                const rakEl = tr.querySelector('.child-rak-input');
+                const qtyEl = tr.querySelector('.child-qty-input');
+                if (rakEl) rakEl.value = rakValue ?? '';
+                if (qtyEl) qtyEl.value = qtyValue ?? '';
+                tbody.appendChild(tr);
+                refreshSplitPanel(itemIndex);
+            }
+
+            document.querySelectorAll('.btn-split-rack').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const idx = this.getAttribute('data-item-index');
+                    const parentRow = document.querySelector(`.parent-item-row[data-item-index="${idx}"]`);
+                    const splitRow = document.querySelector(`.split-panel-row[data-item-index="${idx}"]`);
+                    if (!parentRow || !splitRow) return;
+
+                    parentRow.querySelector('.split-mode-input').value = 'split';
+                    parentRow.querySelector('.parent-rak-input')?.classList.add('hidden');
+                    this.classList.add('hidden');
+                    parentRow.querySelector('.split-active-badge')?.classList.remove('hidden');
+                    parentRow.querySelector('.split-active-badge')?.classList.add('inline-block');
+                    splitRow.classList.remove('hidden');
+
+                    const tbody = splitRow.querySelector('.split-children-tbody');
+                    if (tbody && tbody.querySelectorAll('.split-child-row').length === 0) {
+                        const parentRak = parentRow.querySelector('.parent-rak-input')?.value || '';
+                        const parentQty = parentRow.querySelector('.qty-input')?.value || '';
+                        appendChildRow(idx, parentRak, parentQty);
+                        appendChildRow(idx, '', '');
+                    } else {
+                        refreshSplitPanel(idx);
+                    }
+                });
+            });
+
+            document.querySelectorAll('.btn-cancel-split').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const idx = this.getAttribute('data-item-index');
+                    const parentRow = document.querySelector(`.parent-item-row[data-item-index="${idx}"]`);
+                    const splitRow = document.querySelector(`.split-panel-row[data-item-index="${idx}"]`);
+                    if (!parentRow || !splitRow) return;
+
+                    parentRow.querySelector('.split-mode-input').value = 'single';
+                    parentRow.querySelector('.parent-rak-input')?.classList.remove('hidden');
+                    parentRow.querySelector('.btn-split-rack')?.classList.remove('hidden');
+                    parentRow.querySelector('.split-active-badge')?.classList.add('hidden');
+                    splitRow.classList.add('hidden');
+                    const tbody = splitRow.querySelector('.split-children-tbody');
+                    if (tbody) tbody.innerHTML = '';
+                    refreshSplitPanel(idx);
+                });
+            });
+
+            document.querySelectorAll('.btn-add-rack-child').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    appendChildRow(this.getAttribute('data-item-index'));
+                });
+            });
+
+            document.addEventListener('click', function (e) {
+                const removeBtn = e.target.closest('.btn-remove-rack-child');
+                if (!removeBtn) return;
+                const splitRow = removeBtn.closest('.split-panel-row');
+                const idx = splitRow?.getAttribute('data-item-index');
+                const cr = removeBtn.closest('.split-child-row');
+                if (cr) cr.remove();
+                if (idx !== null) refreshSplitPanel(idx);
+            });
+
+            document.addEventListener('input', function (e) {
+                if (e.target.classList.contains('child-qty-input')) {
+                    const splitRow = e.target.closest('.split-panel-row');
+                    if (splitRow) refreshSplitPanel(splitRow.getAttribute('data-item-index'));
+                } else if (e.target.classList.contains('qty-input') || e.target.classList.contains('isi-tanjek-input')) {
+                    const parentRow = e.target.closest('.parent-item-row');
+                    if (parentRow) refreshSplitPanel(parentRow.getAttribute('data-item-index'));
+                }
+            });
+
+            document.querySelectorAll('.split-panel-row').forEach(sr => {
+                refreshSplitPanel(sr.getAttribute('data-item-index'));
             });
         });
     </script>

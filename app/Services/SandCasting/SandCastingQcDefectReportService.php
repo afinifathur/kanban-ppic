@@ -265,6 +265,10 @@ class SandCastingQcDefectReportService
             $hasWeight = ($unitWeight !== null && $unitWeight > 0);
             $qty = (int) $def->qty;
             $estKg = $hasWeight ? round($qty * $unitWeight, 2) : null;
+            $hasilCor = ($line && $line->qty_good !== null) ? (int) $line->qty_good : null;
+            $defectRatePct = ($hasilCor !== null && $hasilCor > 0)
+                ? round(($qty / $hasilCor) * 100, 2)
+                : null;
 
             // Effective defect date following hierarchy: inspection_date -> physical_done_at -> cast_date -> defect_entered_at -> qc_verified_at
             $effectiveDateStr = $exec?->resolveEffectiveDefectDate();
@@ -292,6 +296,9 @@ class SandCastingQcDefectReportService
                 'defect_name' => $def->defectType?->name ?? 'Lain-lain',
                 'defect_department' => $def->defectType?->department ?? '—',
                 'qty' => $qty,
+                'casting_qty' => $hasilCor,
+                'hasil_cor' => $hasilCor,
+                'defect_rate_pct' => $defectRatePct,
                 'unit_weight' => $unitWeight,
                 'has_weight' => $hasWeight,
                 'estimated_kg' => $estKg,

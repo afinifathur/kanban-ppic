@@ -364,14 +364,16 @@
     <table class="report-table">
         <colgroup>
             <col style="width: 4%;">
+            <col style="width: 9%;">
             <col style="width: 10%;">
-            <col style="width: 11%;">
-            <col style="width: 10%;">
-            <col style="width: 26%;">
-            <col style="width: 10%;">
-            <col style="width: 14%;">
+            <col style="width: 9%;">
+            <col style="width: 22%;">
+            <col style="width: 9%;">
+            <col style="width: 12%;">
+            <col style="width: 6%;">
+            <col style="width: 6%;">
+            <col style="width: 6%;">
             <col style="width: 7%;">
-            <col style="width: 8%;">
         </colgroup>
         <thead>
             <tr>
@@ -383,6 +385,8 @@
                 <th>Tahapan</th>
                 <th>Jenis Cacat</th>
                 <th>Qty</th>
+                <th>Hasil Cor</th>
+                <th>Persentase</th>
                 <th>Berat (KG)</th>
             </tr>
         </thead>
@@ -400,11 +404,13 @@
                     <td class="center"><span class="badge-stage">{{ $r['stage_label'] }}</span></td>
                     <td class="left bold">{{ $r['defect_name'] }}</td>
                     <td class="right bold mono" style="color: #b91c1c;">{{ number_format($r['qty']) }}</td>
+                    <td class="right mono">{{ ($r['hasil_cor'] !== null && $r['hasil_cor'] > 0) ? number_format($r['hasil_cor']) : '—' }}</td>
+                    <td class="right mono" @if($r['defect_rate_pct'] !== null && $r['defect_rate_pct'] > 15) style="background-color: #fed7aa !important; color: #7c2d12; font-weight: bold;" @endif>{{ $r['defect_rate_pct'] !== null ? number_format($r['defect_rate_pct'], 2).'%' : '—' }}</td>
                     <td class="right mono">{{ $r['has_weight'] ? number_format($r['estimated_kg'], 2) : '—' }}</td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="9" class="center" style="padding: 10px; color: #64748b;">
+                    <td colspan="11" class="center" style="padding: 10px; color: #64748b;">
                         Tidak ada data rincian defect QC yang memenuhi filter pencarian.
                     </td>
                 </tr>

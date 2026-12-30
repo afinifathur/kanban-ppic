@@ -405,4 +405,94 @@ class LostWaxPrintOrderRackAndRangkaiTest extends TestCase
         // Verify RK-H-NONE row has '-' in HASIL and blank RUSAK
         $this->assertMatchesRegularExpression('/RK-H-NONE.*?<td[^>]*text-right font-mono font-bold">-<\/td>\s*<td[^>]*><\/td>/s', $html);
     }
+
+    public function test_06_print_rangkai_calculates_total_berat_and_total_bruto_per_rack_and_grand_total(): void
+    {
+        // 1. RAK 1: Flange SS (weight=1.00, bruto=1.20), qty_ordered=100, qty_executed_good=80 -> Total Berat=100.00, Total Bruto=120.00 (uses qty_ordered, NOT 80!)
+        $p1 = $this->createPlan('RK-BR-1', 'FLANGE_STAINLESS', 100);
+        $p1->update(['weight' => 1.00]);
+
+        // 2. RAK 1: Fitting SS (weight=2.00, bruto=1.45), qty_ordered=50 -> Total Berat=100.00, Total Bruto=145.00
+        // Subtotal RAK 1: qty=150, weight=200.00, bruto=265.00
+        $p2 = $this->createPlan('RK-BR-2', 'FITTING_STAINLESS', 50);
+        $p2->update(['weight' => 2.00]);
+
+        // 3. BELUM DITENTUKAN: Flange SS (weight=0.50, bruto=1.20), qty_ordered=40 -> Total Berat=20.00, Total Bruto=24.00
+        $p3 = $this->createPlan('RK-BR-3', 'FLANGE_STAINLESS', 40);
+        $p3->update(['weight' => 0.50]);
+
+        // 4. RAK 2: Missing weight (weight=null) -> BERAT TIDAK TERSEDIA, excluded from bruto, triggers ESTIMASI BELUM LENGKAP
+        $p4 = $this->createPlan('RK-BR-NULL', 'FLANGE_STAINLESS', 20);
+        $p4->update(['weight' => null]);
+
+        $order = LostWaxPrintOrder::create([
+            'print_order_number' => 'PC-20261230-0005',
+            'scheduled_date' => '2026-12-30',
+            'status' => 'PARTIALLY_COMPLETED',
+            'created_by' => $this->ppicFlangeSs->id,
+        ]);
+
+        $order->lines()->create([
+            'production_plan_id' => $p1->id,
+            'qty_ordered' => 100,
+            'isi_per_tanjek' => 10,
+            'perkiraan_rak' => '1',
+            'qty_executed_good' => 80,
+            'qty_actual_good' => 80,
+            'code' => $p1->code,
+            'customer' => $p1->customer,
+            'item_name' => $p1->item_name,
+            'size' => $p1->size,
+            'aisi' => $p1->aisi,
+        ]);
+        $order->lines()->create([
+            'production_plan_id' => $p2->id,
+            'qty_ordered' => 50,
+            'isi_per_tanjek' => 10,
+            'perkiraan_rak' => '1',
+            'code' => $p2->code,
+            'customer' => $p2->customer,
+            'item_name' => $p2->item_name,
+            'size' => $p2->size,
+            'aisi' => $p2->aisi,
+        ]);
+        $order->lines()->create([
+            'production_plan_id' => $p3->id,
+            'qty_ordered' => 40,
+            'isi_per_tanjek' => 10,
+            'perkiraan_rak' => null,
+            'code' => $p3->code,
+            'customer' => $p3->customer,
+            'item_name' => $p3->item_name,
+            'size' => $p3->size,
+            'aisi' => $p3->aisi,
+        ]);
+        $order->lines()->create([
+            'production_plan_id' => $p4->id,
+            'qty_ordered' => 20,
+            'isi_per_tanjek' => 10,
+            'perkiraan_rak' => '2',
+            'code' => $p4->code,
+            'customer' => $p4->customer,
+            'item_name' => $p4->item_name,
+            'size' => $p4->size,
+            'aisi' => $p4->aisi,
+        ]);
+
+        $res = $this->actingAs($this->adminUser)
+            ->get(route('lost-wax.print-orders.print-rangkai', $order))
+            ->assertOk()
+            ->assertSee('TOTAL<br>BRUTO<br>(KG)', false)
+            ->assertSee('120.00') // p1 bruto (100 * 1.00 * 1.20)
+            ->assertSee('145.00') // p2 bruto (50 * 2.00 * 1.45)
+            ->assertSee('265.00') // subtotal RAK 1 bruto
+            ->assertSee('24.00')  // BELUM DITENTUKAN bruto
+            ->assertSee('220.00') // grand total weight (100 + 100 + 20)
+            ->assertSee('289.00') // grand total bruto (265 + 24)
+            ->assertSee('BERAT TIDAK TERSEDIA')
+            ->assertSee('ESTIMASI BELUM LENGKAP');
+
+        $this->assertSame(220.0, $res->viewData('grandTotalWeight'));
+        $this->assertSame(289.0, $res->viewData('grandTotalBruto'));
+    }
 }

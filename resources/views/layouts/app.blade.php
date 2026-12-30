@@ -259,6 +259,19 @@
                             <span class="text-sm sidebar-text ml-2">Scanner</span>
                         </a>
                     </li>
+                    @if(Auth::user()->hasAnyPermission(['access_crate_control_report_view']))
+                    <li class="sidebar-header px-6 pt-4 pb-2 text-xs font-semibold text-slate-500 uppercase">
+                        <span class="sidebar-text">Report</span>
+                    </li>
+                    <li>
+                        <a href="{{ route('sand-casting.report.pengendalian-peti.index') }}"
+                            class="sidebar-link flex items-center px-6 py-2.5 hover:bg-slate-800 {{ request()->routeIs('sand-casting.report.pengendalian-peti.*') ? 'bg-emerald-600 text-white font-bold' : 'text-slate-300' }}"
+                            title="Pengendalian Peti">
+                            <i class="fas fa-box-open w-6 shrink-0 text-center"></i>
+                            <span class="text-sm sidebar-text ml-2">Pengendalian Peti</span>
+                        </a>
+                    </li>
+                    @endif
                 @elseif(Auth::user() && Auth::user()->hasRole('spv_fitting') && Auth::user()->assigned_stage)
                     <!-- OPERASIONAL (SPV FITTING PRODUCTION) -->
                     @php
@@ -685,7 +698,7 @@
                             </a>
                         </li>
                         @endif
-                        @if(Auth::user() && Auth::user()->hasAnyPermission(['access_planning', 'access_execution', 'access_production_visibility', 'access_auditor_visibility']))
+                        @if(Auth::user() && Auth::user()->hasAnyPermission(['access_planning', 'access_execution', 'access_production_visibility', 'access_auditor_visibility', 'access_crate_control_report_view']))
                         <li>
                             <a href="{{ route('sand-casting.report.pengendalian-peti.index') }}"
                                 class="sidebar-link flex items-center pl-10 pr-6 py-2 hover:bg-slate-800 {{ request()->routeIs('sand-casting.report.pengendalian-peti.*') ? 'text-white font-medium border-l-2 border-emerald-500' : 'text-slate-300' }}"

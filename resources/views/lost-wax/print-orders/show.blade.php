@@ -367,7 +367,25 @@
                                 </td>
                                 <td class="border border-slate-200 py-2.5 px-3 text-slate-700 font-medium truncate max-w-[120px]" title="{{ $line->customer }}">{{ $line->customer ?: '-' }}</td>
                                 <td class="border border-slate-200 py-2.5 px-3 text-center">
-                                    @if($line->perkiraan_rak !== null && trim((string) $line->perkiraan_rak) !== '')
+                                    @if($line->rackAllocations->isNotEmpty())
+                                        <div class="space-y-1 text-left">
+                                            @foreach($line->rackAllocations as $alloc)
+                                                @php
+                                                    $allocRak = ($alloc->perkiraan_rak !== null && trim((string) $alloc->perkiraan_rak) !== '')
+                                                        ? 'RAK '.trim((string) $alloc->perkiraan_rak)
+                                                        : 'BELUM DITENTUKAN';
+                                                    $allocEst = ($line->isi_per_tanjek && $line->isi_per_tanjek > 0)
+                                                        ? number_format($alloc->qty_allocated / $line->isi_per_tanjek, 2, ',', '.')
+                                                        : '-';
+                                                @endphp
+                                                <div class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px]">
+                                                    <span class="font-mono font-bold">{{ $allocRak }}</span>:
+                                                    <strong>{{ number_format($alloc->qty_allocated) }} pcs</strong>
+                                                    <span class="text-slate-500">(Est: {{ $allocEst }})</span>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @elseif($line->perkiraan_rak !== null && trim((string) $line->perkiraan_rak) !== '')
                                         <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono font-bold text-[10px]">
                                             RAK {{ trim((string) $line->perkiraan_rak) }}
                                         </span>

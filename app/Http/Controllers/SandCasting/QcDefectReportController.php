@@ -168,12 +168,12 @@ class QcDefectReportController extends Controller
         $sheet->setTitle('Laporan Defect QC');
 
         // 1. Header Title
-        $sheet->mergeCells('A1:N1');
+        $sheet->mergeCells('A1:P1');
         $sheet->setCellValue('A1', 'LAPORAN RINCIAN DEFECT QC — SAND CASTING');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
-        $sheet->mergeCells('A2:N2');
+        $sheet->mergeCells('A2:P2');
         $stageName = $activeFilters['stage'] === 'all'
             ? 'SEMUA TAHAPAN'
             : strtoupper(SandCastingQcDefectReportService::STAGE_LABELS[$activeFilters['stage']] ?? $activeFilters['stage']);
@@ -284,8 +284,10 @@ class QcDefectReportController extends Controller
             'J' => 'Checkpoint',
             'K' => 'Jenis Cacat',
             'L' => 'Qty (PCS)',
-            'M' => 'Estimasi Berat (KG)',
-            'N' => 'Verifikator QC',
+            'M' => 'Hasil Cor',
+            'N' => 'Persentase (%)',
+            'O' => 'Estimasi Berat (KG)',
+            'P' => 'Verifikator QC',
         ];
 
         foreach ($detailHeaders as $colChar => $h) {
@@ -298,6 +300,9 @@ class QcDefectReportController extends Controller
         $rowIdx++;
         $startDetailRow = $rowIdx;
         foreach ($records as $rIdx => $r) {
+            $hasHasilCor = ($r['hasil_cor'] !== null && $r['hasil_cor'] > 0);
+            $hasRate = ($r['defect_rate_pct'] !== null);
+
             $sheet->setCellValue('A'.$rowIdx, $rIdx + 1);
             $sheet->setCellValue('B'.$rowIdx, $r['date']);
             $sheet->setCellValue('C'.$rowIdx, $r['traveler_number']);
@@ -310,28 +315,39 @@ class QcDefectReportController extends Controller
             $sheet->setCellValue('J'.$rowIdx, $r['checkpoint_code']);
             $sheet->setCellValue('K'.$rowIdx, $r['defect_name']);
             $sheet->setCellValue('L'.$rowIdx, $r['qty']);
-            $sheet->setCellValue('M'.$rowIdx, $r['has_weight'] ? $r['estimated_kg'] : '—');
-            $sheet->setCellValue('N'.$rowIdx, $r['qc_verifier']);
+            $sheet->setCellValue('M'.$rowIdx, $hasHasilCor ? $r['hasil_cor'] : '-');
+            $sheet->setCellValue('N'.$rowIdx, $hasRate ? number_format($r['defect_rate_pct'], 2).'%' : '-');
+            $sheet->setCellValue('O'.$rowIdx, $r['has_weight'] ? $r['estimated_kg'] : '—');
+            $sheet->setCellValue('P'.$rowIdx, $r['qc_verifier']);
 
             $sheet->getStyle('A'.$rowIdx.':F'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $sheet->getStyle('G'.$rowIdx.':H'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
             $sheet->getStyle('I'.$rowIdx.':K'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $sheet->getStyle('L'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
             $sheet->getStyle('M'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->getStyle('N'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle('N'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle('O'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle('P'.$rowIdx)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
             $sheet->getStyle('L'.$rowIdx)->getNumberFormat()->setFormatCode('#,##0');
+            if ($hasHasilCor) {
+                $sheet->getStyle('M'.$rowIdx)->getNumberFormat()->setFormatCode('#,##0');
+            }
+            if ($hasRate && $r['defect_rate_pct'] > 15) {
+                $sheet->getStyle('N'.$rowIdx)->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFFED7AA');
+                $sheet->getStyle('N'.$rowIdx)->getFont()->setBold(true)->getColor()->setARGB('FF7C2D12');
+            }
             if ($r['has_weight']) {
-                $sheet->getStyle('M'.$rowIdx)->getNumberFormat()->setFormatCode('#,##0.00');
+                $sheet->getStyle('O'.$rowIdx)->getNumberFormat()->setFormatCode('#,##0.00');
             }
 
             $rowIdx++;
         }
         if ($rowIdx > $startDetailRow) {
-            $sheet->getStyle('A'.($startDetailRow - 1).':N'.($rowIdx - 1))->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+            $sheet->getStyle('A'.($startDetailRow - 1).':P'.($rowIdx - 1))->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
         }
 
-        foreach (range('A', 'N') as $col) {
+        foreach (range('A', 'P') as $col) {
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
 

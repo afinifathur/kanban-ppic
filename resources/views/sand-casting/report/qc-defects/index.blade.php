@@ -384,6 +384,8 @@
                         <th class="py-2 px-2.5 text-center border-b border-slate-700">Tahap</th>
                         <th class="py-2 px-2.5 border-b border-slate-700">Jenis Cacat</th>
                         <th class="py-2 px-2.5 text-right border-b border-slate-700">Qty (PCS)</th>
+                        <th class="py-2 px-2.5 text-right border-b border-slate-700">Hasil Cor</th>
+                        <th class="py-2 px-2.5 text-right border-b border-slate-700">Persentase</th>
                         <th class="py-2 px-2.5 text-right border-b border-slate-700">Estimasi (KG)</th>
                         <th class="py-2 px-2.5 border-b border-slate-700">Verifikator QC</th>
                         <th class="py-2 px-3 border-b border-slate-700">Catatan</th>
@@ -428,6 +430,20 @@
                             <td class="py-2 px-2.5 text-right font-black font-mono text-rose-600 text-[13px]">
                                 {{ number_format($r['qty']) }}
                             </td>
+                            <td class="py-2 px-2.5 text-right font-mono font-bold text-slate-800">
+                                @if($r['hasil_cor'] !== null && $r['hasil_cor'] > 0)
+                                    {{ number_format($r['hasil_cor']) }}
+                                @else
+                                    <span class="text-slate-300 font-bold">—</span>
+                                @endif
+                            </td>
+                            <td class="py-2 px-2.5 text-right font-mono {{ ($r['defect_rate_pct'] !== null && $r['defect_rate_pct'] > 15) ? 'bg-orange-200 text-orange-950 font-extrabold' : 'text-slate-800 font-semibold' }}">
+                                @if($r['defect_rate_pct'] !== null)
+                                    {{ number_format($r['defect_rate_pct'], 2) }}%
+                                @else
+                                    <span class="text-slate-300 font-bold">—</span>
+                                @endif
+                            </td>
                             <td class="py-2 px-2.5 text-right font-mono text-slate-800">
                                 @if($r['has_weight'])
                                     <span class="font-bold">{{ number_format($r['estimated_kg'], 2) }}</span>
@@ -442,7 +458,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="14" class="py-10 text-center text-slate-400 bg-slate-50/50">
+                            <td colspan="16" class="py-10 text-center text-slate-400 bg-slate-50/50">
                                 <i class="fas fa-clipboard-check text-slate-300 text-3xl mb-2 block"></i>
                                 <span class="font-bold text-slate-600">Tidak ada data rincian defect yang memenuhi filter pencarian.</span>
                             </td>

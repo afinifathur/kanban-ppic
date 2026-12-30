@@ -114,135 +114,111 @@
         </div>
     </div>
 
-    <!-- WIP Distribution Donut & FIFO Aging Watchlist Grid -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-4">
-        <!-- Left: WIP Distribution Donut Chart & Direct Percentages (5 Cols) -->
-        <div class="lg:col-span-5 bg-white rounded-xl p-4 border border-slate-200 shadow-2xs flex flex-col justify-between">
-            <div>
-                <div class="flex items-center justify-between mb-2">
-                    <h3 class="text-xs sm:text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                        <i class="fas fa-chart-pie text-blue-600"></i>
-                        DISTRIBUSI WIP AKTIF (TON)
-                    </h3>
-                    <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 uppercase font-mono">
-                        5 TAHAP FISIK
-                    </span>
-                </div>
+    <!-- Full-Width: 5 Stage WIP Distribution by Production Line -->
+    <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs flex flex-col justify-between">
+        <div>
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-xs sm:text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <i class="fas fa-layer-group text-blue-600"></i>
+                    DISTRIBUSI WIP PER PRODUCTION LINE
+                </h3>
+                <span class="text-[10px] font-black px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 uppercase tracking-wider">
+                    BASIS BERAT (KG / TON)
+                </span>
+            </div>
 
-                <!-- Donut Chart & Direct Readable Legend Grid -->
-                <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                    <!-- Donut Canvas (5 Cols) -->
-                    <div class="sm:col-span-6 relative w-full h-44 sm:h-52">
-                        <canvas id="chartWipDonut"></canvas>
-                    </div>
+            @php
+                $lineColors = [
+                    1 => '#2563eb',
+                    2 => '#0284c7',
+                    3 => '#0d9488',
+                    4 => '#d97706',
+                ];
+            @endphp
 
-                    <!-- Direct Readable External Legend (6 Cols) -->
-                    <div class="sm:col-span-6 space-y-1.5 font-mono text-xs" id="z2-wip-direct-legend">
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                    @foreach($activeStages as $stg)
                         @php
-                            $colorsMap = [
-                                'netto' => '#2563eb',
-                                'bubut_od' => '#0284c7',
-                                'bubut_cnc' => '#0d9488',
-                                'bor' => '#d97706',
-                                'qc' => '#64748b',
-                            ];
+                            $sKey = $stg['stage'];
+                            $sData = $distMap[$sKey] ?? [];
+                            $sTon = (float) ($sData['wip_ton'] ?? 0);
+                            $sPcs = (int) ($sData['wip_pcs'] ?? 0);
+                            $lineDist = $sData['line_distribution'] ?? [];
+                            $linesMap = collect($lineDist['lines'] ?? [])->keyBy('line_number');
+                            $unassigned = $lineDist['unassigned'] ?? ['wip_pcs' => 0, 'weight_kg' => 0.0, 'wip_ton' => 0.0, 'weight_pct' => 0.0];
+                            $hasUnassigned = ((int) ($unassigned['wip_pcs'] ?? 0) > 0 || (float) ($unassigned['weight_kg'] ?? 0) > 0);
                         @endphp
-                        @foreach($initialData['zone_2']['wip_distribution'] ?? [] as $w)
-                            @php
-                                $col = $colorsMap[$w['stage']] ?? '#64748b';
-                            @endphp
-                            <div class="p-1.5 rounded-lg border border-slate-100 bg-slate-50/70 flex items-center justify-between hover:bg-slate-100 transition-colors">
-                                <div class="flex items-center gap-2">
-                                    <span class="w-3 h-3 rounded-full shrink-0" style="background-color: {{ $col }};"></span>
-                                    <span class="font-sans font-bold text-slate-800 text-[11px]">{{ $w['label'] }}</span>
+                        <div class="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5 flex flex-col justify-between">
+                            <div>
+                                <!-- Card Header -->
+                                <div class="flex items-center justify-between pb-1.5 mb-2 border-b border-slate-200">
+                                    <span class="text-[11px] font-black text-slate-800 uppercase tracking-wider">{{ $stg['label'] }}</span>
+                                    <div class="text-right font-mono leading-tight">
+                                        <div id="z2-linecard-{{ $sKey }}-ton" class="text-xs font-black text-slate-900">
+                                            {{ number_format($sTon, 2) }} TON
+                                        </div>
+                                        <div id="z2-linecard-{{ $sKey }}-pcs" class="text-[10px] font-bold text-slate-500">
+                                            {{ number_format($sPcs) }} PCS
+                                        </div>
+                                    </div>
                                 </div>
-                                <div class="text-right">
-                                    <span class="font-black text-slate-900 text-xs">{{ number_format($w['percentage'], 1) }}%</span>
+
+                                <!-- Horizontal Bars for Line 1 - 4 -->
+                                <div class="space-y-1.5">
+                                    @foreach([1, 2, 3, 4] as $ln)
+                                        @php
+                                            $lRow = $linesMap[$ln] ?? ['wip_pcs' => 0, 'weight_kg' => 0.0, 'wip_ton' => 0.0, 'weight_pct' => 0.0];
+                                            $lPct = (float) ($lRow['weight_pct'] ?? 0);
+                                            $lKg = (float) ($lRow['weight_kg'] ?? 0);
+                                            $lTon = (float) ($lRow['wip_ton'] ?? 0);
+                                            $lPcs = (int) ($lRow['wip_pcs'] ?? 0);
+                                            $barColor = $lineColors[$ln] ?? '#475569';
+                                        @endphp
+                                        <div>
+                                            <div class="flex items-center justify-between text-[10px] font-mono mb-0.5">
+                                                <span class="font-sans font-bold text-slate-700">Line {{ $ln }}</span>
+                                                <span id="z2-linecard-{{ $sKey }}-l{{ $ln }}-pct" class="font-black text-slate-900">
+                                                    {{ number_format($lPct, 1) }}%
+                                                </span>
+                                            </div>
+                                            <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                                <div id="z2-linecard-{{ $sKey }}-l{{ $ln }}-bar"
+                                                     class="h-full rounded-full transition-all duration-300"
+                                                     style="width: {{ min(100, max(0, $lPct)) }}%; background-color: {{ $barColor }};"></div>
+                                            </div>
+                                            <div id="z2-linecard-{{ $sKey }}-l{{ $ln }}-metrics" class="text-[9.5px] font-mono text-slate-600 mt-0.5 flex items-center justify-between">
+                                                <span>{{ number_format($lTon, 2) }} T ({{ number_format($lKg, 0) }} KG)</span>
+                                                <span class="font-bold text-slate-700">{{ number_format($lPcs) }} PCS</span>
+                                            </div>
+                                        </div>
+                                    @endforeach
+
+                                    <!-- UNASSIGNED Row (Only visible if > 0) -->
+                                    <div id="z2-linecard-{{ $sKey }}-unassigned" class="{{ $hasUnassigned ? '' : 'hidden' }} pt-1.5 mt-1 border-t border-dashed border-amber-300 bg-amber-50/80 rounded px-1.5 py-1">
+                                        <div class="flex items-center justify-between text-[10px] font-mono">
+                                            <span class="font-sans font-black text-amber-900">UNASSIGNED</span>
+                                            <span id="z2-linecard-{{ $sKey }}-unassigned-pct" class="font-black text-amber-900">
+                                                {{ number_format((float) ($unassigned['weight_pct'] ?? 0), 1) }}%
+                                            </span>
+                                        </div>
+                                        <div id="z2-linecard-{{ $sKey }}-unassigned-metrics" class="text-[9.5px] font-mono text-amber-800 flex items-center justify-between">
+                                            <span>{{ number_format((float) ($unassigned['wip_ton'] ?? 0), 2) }} T ({{ number_format((float) ($unassigned['weight_kg'] ?? 0), 0) }} KG)</span>
+                                            <span class="font-bold">{{ number_format((int) ($unassigned['wip_pcs'] ?? 0)) }} PCS</span>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
-                        @endforeach
-                    </div>
-                </div>
-            </div>
-
-            <!-- Single Line Status Helper -->
-            <div class="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-sans">
-                <span>Basis persentase dihitung dari total WIP aktif 5 tahap.</span>
-                <span class="font-bold text-slate-700 font-mono">{{ number_format($initialData['zone_2']['total_active_wip_ton'] ?? 0, 2) }} TON</span>
-            </div>
-        </div>
-
-        <!-- Right: FIFO Aging Watchlist (7 Cols) -->
-        <div class="lg:col-span-7 bg-white rounded-xl p-4 border border-slate-200 shadow-2xs flex flex-col justify-between">
-            <div>
-                <div class="flex items-center justify-between mb-2">
-                    <h3 class="text-xs sm:text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                        <i class="fas fa-hourglass-half text-amber-600"></i>
-                        FIFO AGING WATCHLIST (TOP 5 TERTUA)
-                    </h3>
-                    <span class="text-[10px] font-black px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-300 uppercase tracking-wider">
-                        PRIORITAS FIFO
-                    </span>
-                </div>
-
-                <!-- Streamlined SCADA Table -->
-                <div class="overflow-x-auto border border-slate-200 rounded-lg">
-                    <table class="w-full text-left border-collapse text-xs">
-                        <thead>
-                            <tr class="bg-slate-50 text-slate-600 text-[10px] font-black uppercase border-b border-slate-200">
-                                <th class="py-1.5 px-2.5">KTR & Heat</th>
-                                <th class="py-1.5 px-2.5">Produk / Item</th>
-                                <th class="py-1.5 px-2.5">Tahap</th>
-                                <th class="py-1.5 px-2.5 text-right">Usable</th>
-                                <th class="py-1.5 px-2.5 text-right">Lama Antre</th>
-                            </tr>
-                        </thead>
-                        <tbody id="z2-watchlist-tbody" class="divide-y divide-slate-100 font-mono text-slate-700">
-                            @forelse($initialData['zone_2']['aging_watchlist'] ?? [] as $watch)
-                                <tr class="hover:bg-slate-50 transition-colors">
-                                    <td class="py-1.5 px-2.5 font-sans">
-                                        <div class="font-bold text-slate-900 leading-tight">{{ $watch['traveler_number'] }}</div>
-                                        <div class="text-[10px] text-slate-500 font-mono">Heat: {{ $watch['heat_number'] }}</div>
-                                    </td>
-                                    <td class="py-1.5 px-2.5 font-sans">
-                                        <div class="font-bold text-slate-800 leading-tight">{{ $watch['production_code'] }}</div>
-                                        <div class="text-[10px] text-slate-500 truncate max-w-[180px] lg:max-w-[210px]">{{ $watch['item_name'] }}</div>
-                                    </td>
-                                    <td class="py-1.5 px-2.5 font-sans">
-                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-bold text-[10px] uppercase">
-                                            {{ $watch['stage_label'] }}
-                                        </span>
-                                    </td>
-                                    <td class="py-1.5 px-2.5 text-right font-black text-slate-900">
-                                        {{ number_format($watch['qty_pcs']) }} pcs
-                                    </td>
-                                    <td class="py-1.5 px-2.5 text-right font-sans">
-                                        <span class="inline-flex items-center gap-1 font-black {{ $watch['stage_aging_hours'] >= 72 ? 'text-rose-700' : ($watch['stage_aging_hours'] >= 24 ? 'text-amber-700' : 'text-slate-800') }}">
-                                            <i class="far fa-clock text-[10px]"></i>
-                                            {{ $watch['stage_aging_label'] }}
-                                        </span>
-                                        <div class="text-[9px] text-slate-400 font-mono">Total {{ $watch['total_aging_days'] }}h</div>
-                                    </td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="5" class="py-4 text-center text-slate-400 font-sans">
-                                        Tidak ada KTR aktif dalam daftar antrean aging saat ini.
-                                    </td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
+                        </div>
+                    @endforeach
                 </div>
             </div>
 
             <!-- Concise Footer Link -->
             <div class="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-sans">
-                <span>Gudang Jadi (terminal) dikeluarkan dari antrean WIP.</span>
+                <span>Gudang Jadi (terminal) dikeluarkan dari perhitungan WIP aktif.</span>
                 <a href="{{ route('sand-casting.production-status.index') }}" class="text-blue-700 hover:underline font-bold text-[11px]">
                     Lihat Status Lengkap <i class="fas fa-arrow-right ml-1 text-[9px]"></i>
                 </a>
             </div>
-        </div>
     </div>
 </section>

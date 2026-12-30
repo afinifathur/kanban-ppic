@@ -196,16 +196,18 @@
                 <!-- Grouped Table -->
                 <table class="rangkai-table border border-black mb-2">
                     <colgroup>
-                        <col style="width: 7mm;">
-                        <col style="width: 21mm;">
-                        <col style="width: 44mm;">
-                        <col style="width: 14mm;">
-                        <col style="width: 13mm;">
-                        <col style="width: 15mm;">
-                        <col style="width: 13mm;">
-                        <col style="width: 16mm;">
+                        <col style="width: 6mm;">
+                        <col style="width: 19mm;">
+                        <col style="width: 34mm;">
+                        <col style="width: 12mm;">
                         <col style="width: 11mm;">
-                        <col style="width: 16mm;">
+                        <col style="width: 13mm;">
+                        <col style="width: 12mm;">
+                        <col style="width: 13mm;">
+                        <col style="width: 14mm;">
+                        <col style="width: 14mm;">
+                        <col style="width: 9mm;">
+                        <col style="width: 13mm;">
                         <col style="width: 12mm;">
                         <col style="width: 12mm;">
                     </colgroup>
@@ -219,6 +221,8 @@
                             <th class="border border-black">QTY<br>PRODUKSI</th>
                             <th class="border border-black">ISI PER<br>TANJEK</th>
                             <th class="border border-black">ESTIMASI<br>RANGKAI</th>
+                            <th class="border border-black">TOTAL<br>BERAT<br>(KG)</th>
+                            <th class="border border-black">TOTAL<br>BRUTO<br>(KG)</th>
                             <th class="border border-black">AISI</th>
                             <th class="border border-black">INIT<br>CUST</th>
                             <th class="border border-black">HASIL</th>
@@ -228,7 +232,7 @@
                     <tbody>
                         @foreach($rackGroups as $group)
                             <tr class="rack-group-header {{ $group['is_unassigned'] ? 'is-unassigned' : '' }}">
-                                <td colspan="12" class="border border-black uppercase tracking-wide">
+                                <td colspan="14" class="border border-black uppercase tracking-wide">
                                     {{ $group['label'] }}
                                 </td>
                             </tr>
@@ -239,10 +243,28 @@
                                     <td class="border border-black font-mono text-center whitespace-nowrap">{{ $row['kode_produksi'] }}</td>
                                     <td class="border border-black font-bold">{{ $line->item_name }}</td>
                                     <td class="border border-black text-center font-mono">{{ $line->size ?: '-' }}</td>
-                                    <td class="border border-black text-right font-mono">{{ $row['weight_valid'] ? number_format($row['unit_weight'], 2) : '-' }}</td>
+                                    <td class="border border-black text-right font-mono">
+                                        @if($row['weight_valid'])
+                                            {{ number_format($row['unit_weight'], 2) }}
+                                        @elseif(! $row['has_weight'])
+                                            <span class="text-[5.5pt] text-rose-700 font-bold">BERAT TIDAK TERSEDIA</span>
+                                        @else
+                                            <span class="text-[5.5pt] text-rose-700 font-bold">BERAT TIDAK VALID</span>
+                                        @endif
+                                    </td>
                                     <td class="border border-black text-center font-bold qty-produksi-filled">{{ number_format($row['qty_ordered']) }}</td>
                                     <td class="border border-black text-center font-mono">{{ $row['isi_per_tanjek'] !== null ? number_format($row['isi_per_tanjek']) : '-' }}</td>
                                     <td class="border border-black text-right font-mono">{{ $row['estimasi_rangkai_display'] }}</td>
+                                    <td class="border border-black text-right font-mono">{{ $row['line_total_weight'] !== null ? number_format(round($row['line_total_weight'], 2), 2) : '-' }}</td>
+                                    <td class="border border-black text-right font-mono">
+                                        @if($row['line_bruto'] !== null)
+                                            {{ number_format(round($row['line_bruto'], 2), 2) }}
+                                        @elseif($row['scope_key'] === 'UNKNOWN')
+                                            <span class="text-[5.5pt] text-rose-700 font-bold">UNKNOWN</span>
+                                        @else
+                                            -
+                                        @endif
+                                    </td>
                                     <td class="border border-black text-center font-mono">{{ $line->aisi ?: '-' }}</td>
                                     <td class="border border-black text-center uppercase font-bold">{{ $line->customer ?: '-' }}</td>
                                     <td class="border border-black text-right font-mono font-bold">{{ $row['hasil_good_display'] }}</td>
@@ -254,6 +276,8 @@
                                 <td class="border border-black text-center font-mono">{{ number_format($group['subtotal_qty']) }}</td>
                                 <td class="border border-black"></td>
                                 <td class="border border-black text-right font-mono">{{ $group['subtotal_estimasi_display'] }}</td>
+                                <td class="border border-black text-right font-mono">{{ $group['subtotal_weight_display'] }}</td>
+                                <td class="border border-black text-right font-mono">{{ $group['subtotal_bruto_display'] }}</td>
                                 <td colspan="4" class="border border-black"></td>
                             </tr>
                         @endforeach
@@ -262,14 +286,50 @@
                             <td class="border border-black text-center font-mono">{{ number_format($grandTotalQty) }}</td>
                             <td class="border border-black"></td>
                             <td class="border border-black text-right font-mono">{{ $grandTotalEstimasiDisplay }}</td>
+                            <td class="border border-black text-right font-mono">{{ $grandTotalWeightDisplay }}</td>
+                            <td class="border border-black text-right font-mono">{{ $grandTotalBrutoDisplay }}</td>
                             <td colspan="4" class="border border-black"></td>
                         </tr>
                     </tbody>
                 </table>
 
+                @if(($problematicCount ?? 0) > 0)
+                    <div class="mb-1.5 px-2 py-1 border border-rose-400 bg-rose-50 text-[8px] font-bold text-rose-800">
+                        ESTIMASI BELUM LENGKAP: {{ $problematicCount }} item bermasalah ({{ implode(', ', $incompleteReasons) }}) tidak dihitung dalam Total Bruto.
+                    </div>
+                @endif
+
                 @if($grandMissingEstimasi > 0)
                     <div class="mb-2 px-2 py-1 border border-amber-400 bg-amber-50 text-[8px] font-bold text-amber-900">
                         * Estimasi Rangkai belum lengkap karena terdapat {{ $grandMissingEstimasi }} item tanpa Isi per Tanjek.
+                    </div>
+                @endif
+
+                @if(!empty($parentOutcomeRefs))
+                    <div class="mb-2 border border-slate-400 p-2 bg-slate-50 text-[7.5pt]">
+                        <div class="font-bold uppercase text-[7.5pt] mb-1">Referensi Hasil Cetak Aktual (Tingkat Parent — Tidak Digandakan ke Tiap Rak)</div>
+                        <table class="w-full border-collapse border border-slate-400 text-[7pt]">
+                            <thead>
+                                <tr class="bg-slate-200 font-bold">
+                                    <th class="border border-slate-400 px-1.5 py-0.5 text-left">Kode Produksi</th>
+                                    <th class="border border-slate-400 px-1.5 py-0.5 text-left">Nama Produk</th>
+                                    <th class="border border-slate-400 px-1.5 py-0.5 text-left">Alokasi Rak</th>
+                                    <th class="border border-slate-400 px-1.5 py-0.5 text-right">Qty Parent</th>
+                                    <th class="border border-slate-400 px-1.5 py-0.5 text-right">Hasil Good Aktual (Parent)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($parentOutcomeRefs as $ref)
+                                    <tr>
+                                        <td class="border border-slate-400 px-1.5 py-0.5 font-mono font-bold">{{ $ref['kode_produksi'] }}</td>
+                                        <td class="border border-slate-400 px-1.5 py-0.5">{{ $ref['item_name'] }}</td>
+                                        <td class="border border-slate-400 px-1.5 py-0.5 font-mono">{{ $ref['racks'] }}</td>
+                                        <td class="border border-slate-400 px-1.5 py-0.5 text-right font-mono">{{ number_format($ref['qty_ordered']) }}</td>
+                                        <td class="border border-slate-400 px-1.5 py-0.5 text-right font-mono font-bold">{{ number_format($ref['hasil_good']) }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
                     </div>
                 @endif
 

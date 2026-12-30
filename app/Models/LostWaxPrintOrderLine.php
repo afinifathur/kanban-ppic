@@ -91,6 +91,26 @@ class LostWaxPrintOrderLine extends Model
         return $this->hasMany(LostWaxRangkaiWorkOrder::class, 'lost_wax_print_order_line_id');
     }
 
+    public function rackAllocations()
+    {
+        return $this->hasMany(LostWaxPrintOrderLineRackAllocation::class, 'lost_wax_print_order_line_id')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+    }
+
+    public function hasExecutionHistory(): bool
+    {
+        $hasExec = $this->relationLoaded('executions')
+            ? $this->executions->isNotEmpty()
+            : $this->executions()->exists();
+
+        return $hasExec
+            || $this->qty_actual_good !== null
+            || $this->qty_actual_defect !== null
+            || (int) ($this->qty_executed_good ?? 0) > 0
+            || (int) ($this->qty_executed_defect ?? 0) > 0;
+    }
+
     public function getQtyAvailableForRangkaiAttribute(): int
     {
         // Source of truth: finalized print execution good pcs (fallback to legacy qty_actual_good for compatibility)

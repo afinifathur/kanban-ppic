@@ -272,7 +272,7 @@ class DashboardEndpointTest extends TestCase
         $this->assertSame(0, $res->json('zone_2.total_active_wip_pcs'));
         $this->assertSame(0.0, (float) $res->json('zone_2.total_active_wip_ton'));
         $this->assertCount(5, $res->json('zone_2.wip_distribution'));
-        $this->assertCount(0, $res->json('zone_2.aging_watchlist'));
+        $this->assertCount(4, $res->json('zone_2.wip_distribution.0.line_distribution.lines'));
 
         // Zone 3 zeros
         $this->assertSame(0, $res->json('zone_3.action_cards.unrecorded_defects.ktr_count'));

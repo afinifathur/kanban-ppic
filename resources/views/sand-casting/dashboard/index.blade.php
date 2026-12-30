@@ -1495,6 +1495,40 @@
                     if (elPcs) elPcs.textContent = `${formatNumber(w.wip_pcs || 0)} PCS`;
                     const elKtr = document.getElementById(`p-${w.stage}-ktr`);
                     if (elKtr) elKtr.textContent = `${formatNumber(w.ktr_count || 0)} KTR`;
+
+                    // Update 5 Stage Line Distribution Cards
+                    const elCardTon = document.getElementById(`z2-linecard-${w.stage}-ton`);
+                    if (elCardTon) elCardTon.textContent = `${formatNumber(w.wip_ton || 0, 2)} TON`;
+                    const elCardPcs = document.getElementById(`z2-linecard-${w.stage}-pcs`);
+                    if (elCardPcs) elCardPcs.textContent = `${formatNumber(w.wip_pcs || 0)} PCS`;
+
+                    const lineDist = w.line_distribution || {};
+                    const linesArr = Array.isArray(lineDist.lines) ? lineDist.lines : [];
+                    linesArr.forEach(l => {
+                        const ln = l.line_number;
+                        const pct = Number(l.weight_pct || 0);
+                        const elPct = document.getElementById(`z2-linecard-${w.stage}-l${ln}-pct`);
+                        if (elPct) elPct.textContent = `${formatNumber(pct, 1)}%`;
+                        const elBar = document.getElementById(`z2-linecard-${w.stage}-l${ln}-bar`);
+                        if (elBar) elBar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+                        const elMetrics = document.getElementById(`z2-linecard-${w.stage}-l${ln}-metrics`);
+                        if (elMetrics) {
+                            elMetrics.innerHTML = `<span>${formatNumber(l.wip_ton || 0, 2)} T (${formatNumber(l.weight_kg || 0, 0)} KG)</span><span class="font-bold text-slate-700">${formatNumber(l.wip_pcs || 0)} PCS</span>`;
+                        }
+                    });
+
+                    const un = lineDist.unassigned || { wip_pcs: 0, weight_kg: 0, wip_ton: 0, weight_pct: 0 };
+                    const elUnBox = document.getElementById(`z2-linecard-${w.stage}-unassigned`);
+                    if (elUnBox) {
+                        const hasUn = Number(un.wip_pcs || 0) > 0 || Number(un.weight_kg || 0) > 0;
+                        elUnBox.classList.toggle('hidden', !hasUn);
+                        const elUnPct = document.getElementById(`z2-linecard-${w.stage}-unassigned-pct`);
+                        if (elUnPct) elUnPct.textContent = `${formatNumber(un.weight_pct || 0, 1)}%`;
+                        const elUnMetrics = document.getElementById(`z2-linecard-${w.stage}-unassigned-metrics`);
+                        if (elUnMetrics) {
+                            elUnMetrics.innerHTML = `<span>${formatNumber(un.wip_ton || 0, 2)} T (${formatNumber(un.weight_kg || 0, 0)} KG)</span><span class="font-bold">${formatNumber(un.wip_pcs || 0)} PCS</span>`;
+                        }
+                    }
                 });
             }
         }

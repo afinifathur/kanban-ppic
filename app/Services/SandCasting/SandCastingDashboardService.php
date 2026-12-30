@@ -402,6 +402,7 @@ class SandCastingDashboardService
         $stageKtrCount = [];
         $stageKtrDetails = [];
         $stageBreakdown = [];
+        $stageLineStats = [];
         $categoryMap = \App\Models\Customer::getCategoryMap();
 
         foreach (array_keys($wipStagesMap) as $stgKey) {
@@ -414,9 +415,16 @@ class SandCastingDashboardService
                 'export' => ['pcs' => 0, 'kg' => 0.0],
                 'unclassified' => ['pcs' => 0, 'kg' => 0.0],
             ];
+            $stageLineStats[$stgKey] = [
+                'lines' => [
+                    1 => ['wip_pcs' => 0, 'weight_kg' => 0.0],
+                    2 => ['wip_pcs' => 0, 'weight_kg' => 0.0],
+                    3 => ['wip_pcs' => 0, 'weight_kg' => 0.0],
+                    4 => ['wip_pcs' => 0, 'weight_kg' => 0.0],
+                ],
+                'unassigned' => ['wip_pcs' => 0, 'weight_kg' => 0.0],
+            ];
         }
-
-        $watchlistCandidates = [];
 
         foreach ($activeLines as $line) {
             $stage = (string) $line->current_stage;
@@ -437,6 +445,16 @@ class SandCastingDashboardService
             $stageKg[$stage] += $lineWeight;
             $stageKtrCount[$stage]++;
 
+            $rawLineNumber = $line->productionPlan?->line_number;
+            if ($rawLineNumber !== null && in_array((int) $rawLineNumber, [1, 2, 3, 4], true)) {
+                $ln = (int) $rawLineNumber;
+                $stageLineStats[$stage]['lines'][$ln]['wip_pcs'] += $usableQty;
+                $stageLineStats[$stage]['lines'][$ln]['weight_kg'] += $lineWeight;
+            } else {
+                $stageLineStats[$stage]['unassigned']['wip_pcs'] += $usableQty;
+                $stageLineStats[$stage]['unassigned']['weight_kg'] += $lineWeight;
+            }
+
             $custName = $line->productionPlan?->customer ?: ($line->castingOrderLine?->customer ?? '');
             $cat = \App\Models\Customer::resolveCategory($custName, $categoryMap);
             $catKey = strtolower($cat);
@@ -455,24 +473,6 @@ class SandCastingDashboardService
                 'usable_pcs' => $usableQty,
                 'unit_weight_kg' => $w,
                 'total_kg' => round($lineWeight, 4),
-            ];
-
-            // Calculate aging for FIFO watchlist candidate
-            $aging = $this->floorQueryService->calculateAging($line);
-            $watchlistCandidates[] = [
-                'traveler_number' => (string) $line->traveler_number,
-                'heat_number' => (string) ($line->castingResult?->heat_number ?? '-'),
-                'production_code' => (string) ($line->productionPlan?->code ?? $line->castingOrderLine?->code ?? '-'),
-                'item_name' => (string) ($line->productionPlan?->item_name ?? $line->castingOrderLine?->item_name ?? '-'),
-                'customer' => (string) ($line->productionPlan?->customer ?? $line->castingOrderLine?->customer ?? '-'),
-                'stage' => $stage,
-                'stage_label' => $wipStagesMap[$stage]['label'],
-                'qty_pcs' => $usableQty,
-                'total_aging_days' => (int) ($aging['total_aging_days'] ?? 0),
-                'stage_aging_days' => (int) ($aging['stage_aging_days'] ?? 0),
-                'stage_aging_hours' => (int) ($aging['stage_aging_hours'] ?? 0),
-                'stage_aging_label' => (string) ($aging['stage_aging_label'] ?? '0j'),
-                'is_urgent' => (bool) $line->is_urgent,
             ];
         }
 
@@ -520,6 +520,39 @@ class SandCastingDashboardService
                 ],
             ];
 
+            $lineDistRows = [];
+            foreach ([1, 2, 3, 4] as $ln) {
+                $lPcs = (int) $stageLineStats[$stgKey]['lines'][$ln]['wip_pcs'];
+                $lKgRaw = (float) $stageLineStats[$stgKey]['lines'][$ln]['weight_kg'];
+                $lTon = round($lKgRaw / 1000, 2);
+                $lPct = $kg > 0 ? round(($lKgRaw / $kg) * 100, 1) : 0.0;
+
+                $lineDistRows[] = [
+                    'line_number' => $ln,
+                    'label' => "Line {$ln}",
+                    'wip_pcs' => $lPcs,
+                    'weight_kg' => $lKgRaw,
+                    'wip_ton' => $lTon,
+                    'weight_pct' => $lPct,
+                ];
+            }
+
+            $uPcs = (int) $stageLineStats[$stgKey]['unassigned']['wip_pcs'];
+            $uKgRaw = (float) $stageLineStats[$stgKey]['unassigned']['weight_kg'];
+            $uTon = round($uKgRaw / 1000, 2);
+            $uPct = $kg > 0 ? round(($uKgRaw / $kg) * 100, 1) : 0.0;
+
+            $lineDistribution = [
+                'lines' => $lineDistRows,
+                'unassigned' => [
+                    'label' => 'UNASSIGNED',
+                    'wip_pcs' => $uPcs,
+                    'weight_kg' => $uKgRaw,
+                    'wip_ton' => $uTon,
+                    'weight_pct' => $uPct,
+                ],
+            ];
+
             $stages[$stgKey] = [
                 'stage' => $stgKey,
                 'label' => $info['label'],
@@ -527,10 +560,12 @@ class SandCastingDashboardService
                 'qty_pcs' => $pcs,
                 'wip_pcs' => $pcs,
                 'weight_kg' => round($kg, 4),
+                'raw_weight_kg' => $kg,
                 'wip_ton' => $ton,
                 'ktr_count' => $ktr,
                 'percentage' => 0.0,
                 'breakdown' => $breakdownFinal,
+                'line_distribution' => $lineDistribution,
                 'details' => [
                     'stage' => $stgKey,
                     'stage_label' => $info['label'],
@@ -553,7 +588,6 @@ class SandCastingDashboardService
             'stages' => $stages,
             'total_active_wip_pcs' => $totalActiveWipPcs,
             'total_active_wip_ton' => $totalActiveWipTon,
-            'watchlist_candidates' => $watchlistCandidates,
         ];
     }
 
@@ -579,25 +613,13 @@ class SandCastingDashboardService
     }
 
     /**
-     * Build Zone 2 payload: Pipeline stages, physical WIP donut data, and FIFO aging watchlist.
+     * Build Zone 2 payload: Pipeline stages, physical WIP donut data, and line distribution.
      *
      * @return array<string, mixed>
      */
     protected function buildZone2WipAndFlow(string $todayStr, ?User $user, ?string $scope): array
     {
         $pipelineData = $this->getZone2ActiveWipPipelineData($scope);
-        $watchlistCandidates = $pipelineData['watchlist_candidates'];
-
-        // Sort watchlist by oldest stage aging (descending)
-        usort($watchlistCandidates, function ($a, $b) {
-            if ($a['stage_aging_hours'] !== $b['stage_aging_hours']) {
-                return $b['stage_aging_hours'] <=> $a['stage_aging_hours'];
-            }
-
-            return $b['total_aging_days'] <=> $a['total_aging_days'];
-        });
-
-        $top5Watchlist = array_slice($watchlistCandidates, 0, 5);
 
         return [
             'total_active_wip_pcs' => $pipelineData['total_active_wip_pcs'],
@@ -609,7 +631,6 @@ class SandCastingDashboardService
                 'is_wip' => false,
                 'note' => 'Tahap terminal dikeluarkan dari perhitungan WIP aktif.',
             ],
-            'aging_watchlist' => $top5Watchlist,
         ];
     }
 

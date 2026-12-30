@@ -62,6 +62,7 @@ class CrateControlReportService
             'access_execution',
             'access_production_visibility',
             'access_auditor_visibility',
+            'access_crate_control_report_view',
         ])) {
             throw new AuthorizationException('Anda tidak memiliki izin melihat Laporan Pengendalian Peti.');
         }
@@ -74,6 +75,10 @@ class CrateControlReportService
 
     public function canMutate(User $user): bool
     {
+        if (strtolower(trim((string) $user->email)) === 'spvgdfl@peroniks.com') {
+            return false;
+        }
+
         return ! $user->hasAnyRole(['auditor', 'sales', 'admin_qc_fitting'])
             && $user->hasAnyPermission(['access_planning', 'access_execution']);
     }
